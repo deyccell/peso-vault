@@ -3,7 +3,7 @@
  *
  * The wallpaper is a real photo the user chose, scrimmed with their own opacity
  * value so the printed grid always stays legible. The grid is custom: fixed
- * 6 weeks, debt counts in red, task marks in ink, selected day in the accent.
+ * 6 weeks, debt tags and task pills inside each cell, selected day in the accent.
  */
 import { router } from 'expo-router';
 import { ChevronLeft, ChevronRight, ImagePlus } from 'lucide-react-native';
@@ -15,7 +15,11 @@ import { NeoButton } from '@/components/neo/neo-button';
 import { NeoCard } from '@/components/neo/neo-card';
 import { NeoText } from '@/components/neo/neo-text';
 import { DayAgenda } from '@/components/planner/day-agenda';
-import { MonthGrid, type DayMark } from '@/components/planner/month-grid';
+import {
+  DAY_PREVIEW_LIMIT,
+  MonthGrid,
+  type DayMark,
+} from '@/components/planner/month-grid';
 import { useFinance } from '@/context/store';
 import { useTheme } from '@/context/ui-theme';
 import {
@@ -44,19 +48,49 @@ export default function PlannerScreen() {
   const marks = useMemo(() => {
     const result: Record<ISODate, DayMark> = {};
 
-    state.tasks.forEach((task) => {
-      const mark = result[task.date] ?? { tasks: 0, tasksDone: 0, debts: 0 };
-      mark.tasks += 1;
-      if (task.done) mark.tasksDone += 1;
-      result[task.date] = mark;
-    });
+    const markFor = (date: ISODate): DayMark => {
+      const existing = result[date];
+      if (existing) return existing;
+      const created: DayMark = {
+        tasks: 0,
+        tasksDone: 0,
+        debts: 0,
+        taskPreviews: [],
+        debtPreviews: [],
+      };
+      result[date] = created;
+      return created;
+    };
 
+    // Open tasks first so a cell never spends its two pills on finished work.
+    [...state.tasks]
+      .sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        return a.createdAt - b.createdAt;
+      })
+      .forEach((task) => {
+        const mark = markFor(task.date);
+        mark.tasks += 1;
+        if (task.done) mark.tasksDone += 1;
+        if (mark.taskPreviews && mark.taskPreviews.length < DAY_PREVIEW_LIMIT) {
+          mark.taskPreviews.push({ id: task.id, title: task.title, done: task.done });
+        }
+      });
+
+    // Biggest debt first: the named tag is the one that matters most that day.
     state.debts
       .filter((debt) => !debt.paid)
+      .sort((a, b) => b.amount - a.amount)
       .forEach((debt) => {
-        const mark = result[debt.dueDate] ?? { tasks: 0, tasksDone: 0, debts: 0 };
+        const mark = markFor(debt.dueDate);
         mark.debts += 1;
-        result[debt.dueDate] = mark;
+        if (mark.debtPreviews && mark.debtPreviews.length < DAY_PREVIEW_LIMIT) {
+          mark.debtPreviews.push({
+            id: debt.id,
+            person: debt.person,
+            amount: debt.amount,
+          });
+        }
       });
 
     return result;
