@@ -247,17 +247,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   customRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
     gap: 8,
   },
   customLabel: {
-    width: 90,
+    alignSelf: 'flex-start',
   },
   customSwatches: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
   customSwatch: {
     width: 26,
