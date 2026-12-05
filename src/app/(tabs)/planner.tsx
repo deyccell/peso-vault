@@ -5,14 +5,14 @@
  * value so the printed grid always stays legible. The grid is custom: fixed
  * 6 weeks, debt tags and task pills inside each cell, selected day in the accent.
  */
-import { router } from 'expo-router';
-import { ChevronLeft, ChevronRight, ImagePlus } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoCard } from '@/components/neo/neo-card';
+import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoText } from '@/components/neo/neo-text';
 import { DayAgenda } from '@/components/planner/day-agenda';
 import {
@@ -24,6 +24,7 @@ import { useFinance } from '@/context/store';
 import { useTheme } from '@/context/ui-theme';
 import {
   addMonths,
+  formatDayLabel,
   formatMonthYear,
   parseISODate,
   toISODate,
@@ -38,12 +39,13 @@ function monthKey(iso: ISODate): string {
 
 export default function PlannerScreen() {
   const { state, actions } = useFinance();
-  const { palette, borderWidth, ink, radius } = useTheme();
+  const { palette, ink } = useTheme();
 
   const today = todayISO();
   const todayDate = parseISODate(today) ?? new Date();
   const [view, setView] = useState({ year: todayDate.getFullYear(), month: todayDate.getMonth() });
   const [selected, setSelected] = useState<ISODate>(today);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const marks = useMemo(() => {
     const result: Record<ISODate, DayMark> = {};
@@ -204,49 +206,39 @@ export default function PlannerScreen() {
             selected={selected}
             today={today}
             marks={marks}
-            onSelect={setSelected}
+            onSelect={(iso) => {
+              setSelected(iso);
+              setSheetOpen(true);
+            }}
           />
 
-          {!wallpaper ? (
-            <View
-              style={[
-                styles.wallpaperHint,
-                {
-                  borderColor: ink,
-                  borderWidth,
-                  borderRadius: radius,
-                  backgroundColor: palette.surface,
-                },
-              ]}>
-              <View style={styles.flex}>
-                <NeoText variant="label">BLANK CANVAS</NeoText>
-                <NeoText variant="caption" color="#4A4A4A">
-                  SET A PHOTO WALLPAPER BEHIND THIS CALENDAR.
-                </NeoText>
-              </View>
-              <NeoButton
-                label="Open studio"
-                iconOnly
-                size="sm"
-                variant="secondary"
-                onPress={() => router.push('/studio')}
-                icon={<ImagePlus size={16} color={palette.altInk} strokeWidth={3} />}
-              />
-            </View>
-          ) : null}
-
-          <NeoCard style={styles.agendaCard}>
-            <DayAgenda
-              date={selected}
-              tasks={dayTasks}
-              debts={dayDebts}
-              onAddTask={(title) => actions.addTask({ title, date: selected })}
-              onToggleTask={actions.toggleTask}
-              onDeleteTask={actions.deleteTask}
-            />
-          </NeoCard>
+          <NeoText variant="caption" color="#3A3A3A" align="center">
+            TAP ANY DATE TO OPEN ITS AGENDA AND ADD A TO-DO.
+          </NeoText>
         </ScrollView>
       </SafeAreaView>
+
+      <NeoModal
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={formatDayLabel(selected)}
+        subtitle={`${pluralize(dayTasks.length, 'TASK')} · ${pluralize(dayDebts.length, 'DEBT')}`}>
+        <DayAgenda
+          date={selected}
+          tasks={dayTasks}
+          debts={dayDebts}
+          showHeading={false}
+          onAddTask={(title, reminderTime) => {
+            void actions.addTask({ title, date: selected, reminderTime });
+          }}
+          onToggleTask={(id) => {
+            void actions.toggleTask(id);
+          }}
+          onDeleteTask={(id) => {
+            void actions.deleteTask(id);
+          }}
+        />
+      </NeoModal>
     </View>
   );
 }
@@ -291,15 +283,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-  },
-  wallpaperHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  agendaCard: {
-    padding: 12,
   },
 });

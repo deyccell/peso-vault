@@ -1,39 +1,55 @@
 /**
- * Local-only debt alarms — no push server, works offline.
+ * Local-only alarms — no push server, works offline.
  *
- * Per unpaid debt we schedule exactly two DATE triggers, both at 8:00 AM local:
- *   • 24 hours before the due date  → "DEBT DUE TOMORROW"
- *   • on the due date               → "DEBT DUE TODAY"
+ * Debts get two DATE triggers on their due date (the day before and the day
+ * itself) at the time the user picked. Tasks get one trigger on their own date
+ * at their chosen time. Every scheduled identifier is returned so the store can
+ * persist it and cancel precisely when an item is settled or deleted.
  *
- * Triggers in the past are skipped (iOS would fire them immediately), and the
- * identifiers are returned so the store can persist them and cancel precisely.
+ * Triggers in the past are skipped (iOS would fire them immediately).
  */
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { addDaysISO, dateAtTime, formatShortDate } from '@/lib/date';
+import {
+  addDaysISO,
+  clockParts,
+  DEFAULT_REMINDER_TIME,
+  formatClockLabel,
+  formatShortDate,
+  isValidClock,
+  dateAtTime,
+} from '@/lib/date';
 import { formatPeso } from '@/lib/format';
-import type { Debt, ISODate } from '@/types';
+import type { Debt, ISODate, Task } from '@/types';
 
 export const DEBT_CHANNEL_ID = 'debt-alerts';
 export const ALERT_HOUR = 8;
 export const ALERT_MINUTE = 0;
 
 /**
- * iOS keeps at most 64 pending local notifications per app. At 2 alerts per
- * debt we cap at 30 debts (60 alerts) and leave headroom for the system.
+ * iOS keeps at most 64 pending local notifications per app. Debts need two
+ * alerts each, so we cap them at 24 (48 alerts) and tasks at 12 — 60 total,
+ * leaving headroom for the system.
  */
-export const MAX_ALERTED_DEBTS = 30;
+export const MAX_ALERTED_DEBTS = 24;
+export const MAX_ALERTED_TASKS = 12;
 
 /** Notification `data.kind` markers, used to find ours during reconciliation. */
 export const KIND_REMINDER = 'debt-reminder';
 export const KIND_DUE = 'debt-due';
+export const KIND_TASK = 'task-reminder';
 
-export type NotificationKind = typeof KIND_REMINDER | typeof KIND_DUE;
+export type NotificationKind = typeof KIND_REMINDER | typeof KIND_DUE | typeof KIND_TASK;
 
 export type DebtNotificationUpdate = {
   id: string;
   notifications: Debt['notifications'];
+};
+
+export type TaskNotificationUpdate = {
+  id: string;
+  notificationId: string | null;
 };
 
 /** Show the banner while the app is foregrounded instead of silently dropping it. */
@@ -51,8 +67,8 @@ export async function configureNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
     await Notifications.setNotificationChannelAsync(DEBT_CHANNEL_ID, {
-      name: 'Debt due dates',
-      description: 'Reminders 24 hours before and on the day a debt is due.',
+      name: 'Reminders',
+      description: 'Debt due dates and task reminders you scheduled.',
       importance: Notifications.AndroidImportance.MAX,
       sound: 'default',
       vibrationPattern: [0, 250, 250, 250],
@@ -100,14 +116,26 @@ export async function requestNotificationPermission(): Promise<boolean> {
   }
 }
 
-/** 8:00 AM the day before, and 8:00 AM on the due date. Past times are dropped. */
+/**
+ * Resolves a stored reminder value to an actual clock time.
+ * `null` is an explicit "off"; `undefined` or garbage falls back to 8:00 AM so
+ * legacy debts keep the alarm they always had.
+ */
+export function resolveReminderTime(value: string | null | undefined): string | null {
+  if (value === null) return null;
+  return isValidClock(value) ? value : DEFAULT_REMINDER_TIME;
+}
+
+/** Day-before and due-day alerts at `reminderTime`. Past times are dropped. */
 export function getAlertDates(
   dueDate: ISODate,
+  reminderTime: string = DEFAULT_REMINDER_TIME,
   now: number = Date.now(),
 ): { reminder: Date | null; dueDay: Date | null } {
   const buffer = now + 60_000; // never schedule within the next minute
-  const reminder = dateAtTime(addDaysISO(dueDate, -1), ALERT_HOUR, ALERT_MINUTE);
-  const dueDay = dateAtTime(dueDate, ALERT_HOUR, ALERT_MINUTE);
+  const clock = clockParts(reminderTime) ?? { hours: ALERT_HOUR, minutes: ALERT_MINUTE };
+  const reminder = dateAtTime(addDaysISO(dueDate, -1), clock.hours, clock.minutes);
+  const dueDay = dateAtTime(dueDate, clock.hours, clock.minutes);
 
   return {
     reminder: reminder && reminder.getTime() > buffer ? reminder : null,
@@ -115,7 +143,20 @@ export function getAlertDates(
   };
 }
 
-function buildContent(debt: Debt, kind: NotificationKind) {
+/** A task's single alert, or `null` when it is off / done / already past. */
+export function getTaskAlertDate(task: Task, now: number = Date.now()): Date | null {
+  if (task.done) return null;
+  if (!isValidClock(task.reminderTime)) return null;
+
+  const clock = clockParts(task.reminderTime);
+  if (!clock) return null;
+
+  const date = dateAtTime(task.date, clock.hours, clock.minutes);
+  if (!date) return null;
+  return date.getTime() > now + 60_000 ? date : null;
+}
+
+function buildDebtContent(debt: Debt, kind: typeof KIND_REMINDER | typeof KIND_DUE) {
   const when = formatShortDate(debt.dueDate);
   return {
     title: kind === KIND_REMINDER ? 'DEBT DUE TOMORROW' : 'DEBT DUE TODAY',
@@ -133,10 +174,14 @@ function buildContent(debt: Debt, kind: NotificationKind) {
   };
 }
 
-async function scheduleOne(debt: Debt, date: Date, kind: NotificationKind): Promise<string | null> {
+async function scheduleDebtAlert(
+  debt: Debt,
+  date: Date,
+  kind: typeof KIND_REMINDER | typeof KIND_DUE,
+): Promise<string | null> {
   try {
     return await Notifications.scheduleNotificationAsync({
-      content: buildContent(debt, kind),
+      content: buildDebtContent(debt, kind),
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date,
@@ -149,7 +194,7 @@ async function scheduleOne(debt: Debt, date: Date, kind: NotificationKind): Prom
   }
 }
 
-/** Cancels both stored alerts. Unknown/already-fired ids are ignored. */
+/** Cancels both stored debt alerts. Unknown/already-fired ids are ignored. */
 export async function cancelDebtNotifications(
   notifications: Debt['notifications'] | null | undefined,
 ): Promise<void> {
@@ -168,9 +213,22 @@ export async function cancelDebtNotifications(
   );
 }
 
+/** Cancels a single task reminder by its persisted id. */
+export async function cancelTaskNotification(
+  notificationId: string | null | undefined,
+): Promise<void> {
+  if (!notificationId) return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(notificationId);
+  } catch {
+    // Already delivered or removed by the OS — nothing to do.
+  }
+}
+
 /**
  * Replaces a single debt's alerts and returns the new identifiers to persist.
- * A paid debt or a missing permission always results in `null` ids.
+ * A paid debt, a debt with reminders switched off, or a missing permission all
+ * result in `null` ids.
  */
 export async function scheduleDebtNotifications(debt: Debt): Promise<Debt['notifications']> {
   await cancelDebtNotifications(debt.notifications);
@@ -178,27 +236,67 @@ export async function scheduleDebtNotifications(debt: Debt): Promise<Debt['notif
   if (debt.paid) {
     return { reminderId: null, dueDayId: null };
   }
+
+  const reminderTime = resolveReminderTime(debt.reminderTime);
+  if (!reminderTime) {
+    return { reminderId: null, dueDayId: null };
+  }
   if (!(await hasNotificationPermission())) {
     return { reminderId: null, dueDayId: null };
   }
 
-  const { reminder, dueDay } = getAlertDates(debt.dueDate);
-  const reminderId = reminder ? await scheduleOne(debt, reminder, KIND_REMINDER) : null;
-  const dueDayId = dueDay ? await scheduleOne(debt, dueDay, KIND_DUE) : null;
+  const { reminder, dueDay } = getAlertDates(debt.dueDate, reminderTime);
+  const reminderId = reminder ? await scheduleDebtAlert(debt, reminder, KIND_REMINDER) : null;
+  const dueDayId = dueDay ? await scheduleDebtAlert(debt, dueDay, KIND_DUE) : null;
 
   return { reminderId, dueDayId };
 }
 
-/** Reads back everything we scheduled so a relaunch can't duplicate alerts. */
-async function cancelAllDebtAlerts(): Promise<void> {
+/**
+ * Schedules (or cancels) a single task reminder and returns the new id.
+ * Done tasks, tasks without a time, past times and missing permission all
+ * produce `null`.
+ */
+export async function scheduleTaskNotification(task: Task): Promise<string | null> {
+  await cancelTaskNotification(task.notificationId);
+
+  const date = getTaskAlertDate(task);
+  if (!date) return null;
+  if (!(await hasNotificationPermission())) return null;
+
+  try {
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'TASK REMINDER',
+        body: task.title,
+        sound: 'default',
+        data: {
+          kind: KIND_TASK,
+          taskId: task.id,
+          date: task.date,
+          url: '/planner',
+        },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date,
+        channelId: DEBT_CHANNEL_ID,
+      },
+    });
+  } catch (error) {
+    console.warn('[peso-vault] Could not schedule the task reminder.', error);
+    return null;
+  }
+}
+
+/** Reads back everything of the given kinds so a relaunch can't duplicate alerts. */
+async function cancelScheduledKinds(kinds: NotificationKind[]): Promise<void> {
+  const wanted = new Set<string>(kinds);
   try {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     await Promise.all(
       scheduled
-        .filter((request) => {
-          const kind = request.content.data?.kind;
-          return kind === KIND_REMINDER || kind === KIND_DUE;
-        })
+        .filter((request) => wanted.has(String(request.content.data?.kind)))
         .map(async (request) => {
           try {
             await Notifications.cancelScheduledNotificationAsync(request.identifier);
@@ -223,16 +321,11 @@ export async function reconcileDebtNotifications(
   debts: Debt[],
   options: { enabled: boolean },
 ): Promise<DebtNotificationUpdate[]> {
-  await cancelAllDebtAlerts();
+  await cancelScheduledKinds([KIND_REMINDER, KIND_DUE]);
 
-  if (!options.enabled) {
-    return debts
-      .filter((debt) => debt.notifications.reminderId || debt.notifications.dueDayId)
-      .map((debt) => ({ id: debt.id, notifications: { reminderId: null, dueDayId: null } }));
-  }
-  if (!(await hasNotificationPermission())) {
-    // Permission was revoked after alerts were scheduled: clear the stale ids so
-    // the ledger never claims an alarm is armed when the OS has none.
+  if (!options.enabled || !(await hasNotificationPermission())) {
+    // Alerts are off, or permission was revoked after they were scheduled:
+    // clear the stale ids so the ledger never claims an alarm is armed.
     return debts
       .filter((debt) => debt.notifications.reminderId || debt.notifications.dueDayId)
       .map((debt) => ({ id: debt.id, notifications: { reminderId: null, dueDayId: null } }));
@@ -240,7 +333,12 @@ export async function reconcileDebtNotifications(
 
   const upcoming = debts
     .filter((debt) => !debt.paid)
-    .filter((debt) => getAlertDates(debt.dueDate).reminder !== null || getAlertDates(debt.dueDate).dueDay !== null)
+    .filter((debt) => {
+      const reminderTime = resolveReminderTime(debt.reminderTime);
+      if (!reminderTime) return false;
+      const { reminder, dueDay } = getAlertDates(debt.dueDate, reminderTime);
+      return reminder !== null || dueDay !== null;
+    })
     .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0))
     .slice(0, MAX_ALERTED_DEBTS);
 
@@ -250,7 +348,7 @@ export async function reconcileDebtNotifications(
     updates.push({ id: debt.id, notifications });
   }
 
-  // Debts beyond the iOS 64-alert budget were just canceled by the sweep above,
+  // Debts beyond the iOS alert budget were just canceled by the sweep above,
   // so their persisted ids must be cleared too.
   const scheduledIds = new Set(upcoming.map((debt) => debt.id));
   debts.forEach((debt) => {
@@ -263,12 +361,56 @@ export async function reconcileDebtNotifications(
   return updates;
 }
 
-/** Short human summary for the debt form: "ALERTS · DEC 7 + DEC 8, 8:00 AM". */
-export function describeAlertPlan(dueDate: ISODate): string {
-  const { reminder, dueDay } = getAlertDates(dueDate);
+/**
+ * Rebuilds every task reminder from scratch, mirroring the debt reconcile.
+ * Only task-kind notifications are touched, so running this next to the debt
+ * reconcile can never cancel the alarms the other one just scheduled.
+ */
+export async function reconcileTaskNotifications(
+  tasks: Task[],
+  options: { enabled: boolean },
+): Promise<TaskNotificationUpdate[]> {
+  await cancelScheduledKinds([KIND_TASK]);
+
+  if (!options.enabled || !(await hasNotificationPermission())) {
+    return tasks
+      .filter((task) => task.notificationId)
+      .map((task) => ({ id: task.id, notificationId: null }));
+  }
+
+  const upcoming = tasks
+    .filter((task) => getTaskAlertDate(task) !== null)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .slice(0, MAX_ALERTED_TASKS);
+
+  const updates: TaskNotificationUpdate[] = [];
+  for (const task of upcoming) {
+    const notificationId = await scheduleTaskNotification(task);
+    updates.push({ id: task.id, notificationId });
+  }
+
+  const scheduledIds = new Set(upcoming.map((task) => task.id));
+  tasks.forEach((task) => {
+    if (!scheduledIds.has(task.id) && task.notificationId) {
+      updates.push({ id: task.id, notificationId: null });
+    }
+  });
+
+  return updates;
+}
+
+/** Short human summary for the debt form: "ALERTS · DEC 7 + DEC 8 AT 8:00 AM". */
+export function describeAlertPlan(
+  dueDate: ISODate,
+  reminderTime: string | null = DEFAULT_REMINDER_TIME,
+): string {
+  if (reminderTime === null) return 'REMINDERS OFF FOR THIS DEBT';
+
+  const clock = resolveReminderTime(reminderTime) ?? DEFAULT_REMINDER_TIME;
+  const { reminder, dueDay } = getAlertDates(dueDate, clock);
   if (!reminder && !dueDay) return 'NO FUTURE ALERTS FOR THIS DATE';
   const parts: string[] = [];
   if (reminder) parts.push(formatShortDate(addDaysISO(dueDate, -1)));
   if (dueDay) parts.push(formatShortDate(dueDate));
-  return `ALERTS · ${parts.join(' + ')} AT 8:00 AM`;
+  return `ALERTS · ${parts.join(' + ')} AT ${formatClockLabel(clock)}`;
 }

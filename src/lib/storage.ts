@@ -17,7 +17,7 @@ import {
   MIN_OVERLAY,
   STATE_VERSION,
 } from '@/constants/palettes';
-import { isValidISODate, todayISO } from '@/lib/date';
+import { isValidClock, isValidISODate, todayISO } from '@/lib/date';
 import { clamp } from '@/lib/validation';
 import type {
   Debt,
@@ -93,6 +93,25 @@ function asNotifications(value: unknown): Debt['notifications'] {
   return { reminderId: reminderId || null, dueDayId: dueDayId || null };
 }
 
+/**
+ * Reminder time migration.
+ *
+ * `undefined` means the field never existed (legacy debt → keep the 8:00 AM
+ * default), `null` means the user explicitly switched the alarm off, and a
+ * valid `HH:MM` string is kept. Anything else degrades to "off".
+ */
+function asReminderTime(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = asString(value);
+  return isValidClock(text) ? text : null;
+}
+
+function asNotificationId(value: unknown): string | null {
+  const text = asString(value);
+  return text.length > 0 ? text : null;
+}
+
 export function normalizeExpense(value: unknown, index: number): Expense | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -123,6 +142,7 @@ export function normalizeDebt(value: unknown, index: number): Debt | null {
   if (!person) return null;
 
   const note = asString(record.note).trim();
+  const reminderTime = asReminderTime(record.reminderTime);
   return {
     id: asId(record.id, 'debt', index),
     person,
@@ -130,6 +150,7 @@ export function normalizeDebt(value: unknown, index: number): Debt | null {
     dueDate: asISODate(record.dueDate),
     paid: asBoolean(record.paid, false),
     createdAt: asNumber(record.createdAt, Date.now()),
+    ...(reminderTime !== undefined ? { reminderTime } : {}),
     notifications: asNotifications(record.notifications),
     ...(note ? { note } : {}),
   };
@@ -146,6 +167,8 @@ export function normalizeTask(value: unknown, index: number): Task | null {
     date: asISODate(record.date),
     done: asBoolean(record.done, false),
     createdAt: asNumber(record.createdAt, Date.now()),
+    reminderTime: asReminderTime(record.reminderTime) ?? null,
+    notificationId: asNotificationId(record.notificationId),
   };
 }
 

@@ -26,10 +26,13 @@ import { createId } from '@/lib/id';
 import { roundPeso } from '@/lib/format';
 import {
   cancelDebtNotifications,
+  cancelTaskNotification,
   configureNotificationChannel,
   reconcileDebtNotifications,
+  reconcileTaskNotifications,
   requestNotificationPermission,
   scheduleDebtNotifications,
+  scheduleTaskNotification,
 } from '@/lib/notifications';
 import { clearState, createInitialState, loadState, saveState } from '@/lib/storage';
 import type {
@@ -56,11 +59,15 @@ export type AddDebtInput = {
   amount: number;
   dueDate: ISODate;
   note?: string;
+  /** `null` = alarms switched off for this debt. */
+  reminderTime?: string | null;
 };
 
 export type AddTaskInput = {
   title: string;
   date: ISODate;
+  /** `null` = no reminder. */
+  reminderTime?: string | null;
 };
 
 export type AddChipInput = {
@@ -75,9 +82,9 @@ export type FinanceActions = {
   addDebt: (input: AddDebtInput) => Promise<void>;
   toggleDebtPaid: (id: string) => Promise<void>;
   deleteDebt: (id: string) => Promise<void>;
-  addTask: (input: AddTaskInput) => void;
-  toggleTask: (id: string) => void;
-  deleteTask: (id: string) => void;
+  addTask: (input: AddTaskInput) => Promise<void>;
+  toggleTask: (id: string) => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
   addChip: (input: AddChipInput) => void;
   deleteChip: (id: string) => void;
   /** Resolves `false` when the user denied notification permission. */
@@ -171,6 +178,14 @@ export function financeReducer(state: PersistedState, action: StoreAction): Pers
     case 'deleteTask':
       return { ...state, tasks: state.tasks.filter((task) => task.id !== action.id) };
 
+    case 'setTaskNotification':
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === action.id ? { ...task, notificationId: action.notificationId } : task,
+        ),
+      };
+
     case 'addChip':
       return { ...state, quickChips: [...state.quickChips, action.chip] };
 
@@ -263,15 +278,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     let alive = true;
     const sync = async () => {
-      const updates = await reconcileDebtNotifications(current.debts, {
+      const debtUpdates = await reconcileDebtNotifications(current.debts, {
+        enabled: current.settings.notificationsEnabled,
+      });
+      const taskUpdates = await reconcileTaskNotifications(current.tasks, {
         enabled: current.settings.notificationsEnabled,
       });
       if (!alive) return;
-      updates.forEach((update) => {
+      debtUpdates.forEach((update) => {
         dispatch({
           type: 'setDebtNotifications',
           id: update.id,
           notifications: update.notifications,
+        });
+      });
+      taskUpdates.forEach((update) => {
+        dispatch({
+          type: 'setTaskNotification',
+          id: update.id,
+          notificationId: update.notificationId,
         });
       });
     };
@@ -310,7 +335,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'deleteExpense', id });
       },
 
-      addDebt: async ({ person, amount, dueDate, note }) => {
+      addDebt: async ({ person, amount, dueDate, note, reminderTime }) => {
         const debt: Debt = {
           id: createId('debt'),
           person,
@@ -318,6 +343,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           dueDate,
           paid: false,
           createdAt: Date.now(),
+          reminderTime: reminderTime ?? null,
           notifications: { reminderId: null, dueDayId: null },
           ...(note ? { note } : {}),
         };
@@ -325,6 +351,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         const settings = read().settings;
         if (!settings.notificationsEnabled) return;
+        if (reminderTime === null) return;
 
         const granted = await requestNotificationPermission();
         if (!granted) return;
@@ -357,22 +384,58 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'deleteDebt', id });
       },
 
-      addTask: ({ title, date }) => {
+      addTask: async ({ title, date, reminderTime }) => {
         const task: Task = {
           id: createId('task'),
           title,
           date,
           done: false,
           createdAt: Date.now(),
+          reminderTime: reminderTime ?? null,
+          notificationId: null,
         };
         dispatch({ type: 'addTask', task });
+
+        if (!reminderTime) return;
+        if (!read().settings.notificationsEnabled) return;
+
+        const granted = await requestNotificationPermission();
+        if (!granted) return;
+
+        const notificationId = await scheduleTaskNotification(task);
+        if (notificationId) {
+          dispatch({ type: 'setTaskNotification', id: task.id, notificationId });
+        }
       },
 
-      toggleTask: (id) => {
+      toggleTask: async (id) => {
+        const task = read().tasks.find((item) => item.id === id);
+        if (!task) return;
+
+        const done = !task.done;
         dispatch({ type: 'toggleTask', id });
+
+        // Completing a task silences its reminder; un-checking it re-arms one.
+        if (done) {
+          await cancelTaskNotification(task.notificationId);
+          dispatch({ type: 'setTaskNotification', id, notificationId: null });
+          return;
+        }
+
+        if (!task.reminderTime) return;
+        if (!read().settings.notificationsEnabled) return;
+
+        const notificationId = await scheduleTaskNotification({
+          ...task,
+          done: false,
+          notificationId: null,
+        });
+        dispatch({ type: 'setTaskNotification', id, notificationId });
       },
 
-      deleteTask: (id) => {
+      deleteTask: async (id) => {
+        const task = read().tasks.find((item) => item.id === id);
+        if (task) await cancelTaskNotification(task.notificationId);
         dispatch({ type: 'deleteTask', id });
       },
 
@@ -401,22 +464,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             dispatch({ type: 'updateSettings', patch: { notificationsEnabled: false } });
             return false;
           }
-          const updates = await reconcileDebtNotifications(current.debts, { enabled: true });
-          updates.forEach((update) => applyNotifications(update.id, update.notifications));
+          const debtUpdates = await reconcileDebtNotifications(current.debts, { enabled: true });
+          debtUpdates.forEach((update) => applyNotifications(update.id, update.notifications));
+          const taskUpdates = await reconcileTaskNotifications(current.tasks, { enabled: true });
+          taskUpdates.forEach((update) =>
+            dispatch({
+              type: 'setTaskNotification',
+              id: update.id,
+              notificationId: update.notificationId,
+            }),
+          );
           return true;
         }
 
         dispatch({ type: 'updateSettings', patch });
 
         if (disabling) {
-          const updates = await reconcileDebtNotifications(current.debts, { enabled: false });
-          updates.forEach((update) => applyNotifications(update.id, update.notifications));
+          const debtUpdates = await reconcileDebtNotifications(current.debts, { enabled: false });
+          debtUpdates.forEach((update) => applyNotifications(update.id, update.notifications));
+          const taskUpdates = await reconcileTaskNotifications(current.tasks, { enabled: false });
+          taskUpdates.forEach((update) =>
+            dispatch({
+              type: 'setTaskNotification',
+              id: update.id,
+              notificationId: update.notificationId,
+            }),
+          );
         }
         return true;
       },
 
       resetAll: async () => {
-        await reconcileDebtNotifications(read().debts, { enabled: false });
+        const current = read();
+        await reconcileDebtNotifications(current.debts, { enabled: false });
+        await reconcileTaskNotifications(current.tasks, { enabled: false });
         await clearState();
         dispatch({ type: 'resetAll' });
       },

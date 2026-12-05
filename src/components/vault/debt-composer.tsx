@@ -1,31 +1,25 @@
 /**
- * Records a debt: who, how much, and the exact day the money is owed.
+ * Records a debt: who, how much, the exact day it is owed, and when to be
+ * reminded.
  *
- * The due date is chosen from a printed month grid rather than a native wheel,
- * because the app's whole visual language is a stack of stamped paper. Past
- * days stay selectable — logging an already-late debt is legitimate.
+ * The due date uses the shared printed month picker (the same one the expense
+ * sheet uses), and the reminder is a real local alarm — not a label. Turning it
+ * off stores `reminderTime: null`, which cancels both scheduled triggers.
  */
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
-import { NeoChip } from '@/components/neo/neo-chip';
 import { NeoInput } from '@/components/neo/neo-input';
 import { NeoModal } from '@/components/neo/neo-modal';
+import { NeoReminder } from '@/components/neo/neo-reminder';
 import { NeoText } from '@/components/neo/neo-text';
-import { useTheme } from '@/context/ui-theme';
+import { DatePickerField, type DatePreset } from '@/components/vault/date-picker-field';
 import {
   addDaysISO,
-  addMonths,
-  buildMonthMatrix,
-  dueLabel,
-  formatDayLabel,
-  formatMonthYear,
-  parseISODate,
+  DEFAULT_REMINDER_TIME,
   todayISO,
-  WEEKDAYS_MINI,
 } from '@/lib/date';
+import { describeAlertPlan } from '@/lib/notifications';
 import { MAX_NAME_LENGTH, parseAmountInput, parseDate, parseName } from '@/lib/validation';
 import type { ISODate } from '@/types';
 
@@ -33,6 +27,8 @@ export type DebtDraft = {
   person: string;
   amount: number;
   dueDate: ISODate;
+  /** `null` = the user switched reminders off for this debt. */
+  reminderTime: string | null;
 };
 
 export type DebtComposerProps = {
@@ -42,31 +38,22 @@ export type DebtComposerProps = {
   onSubmit: (draft: DebtDraft) => void;
 };
 
-type MonthView = { year: number; month: number };
-
-function monthOf(iso: ISODate): MonthView {
-  const date = parseISODate(iso) ?? new Date();
-  return { year: date.getFullYear(), month: date.getMonth() };
-}
-
 export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtComposerProps) {
-  const { palette, radius, borderWidth, ink } = useTheme();
   const [person, setPerson] = useState('');
   const [amountText, setAmountText] = useState('');
   const [dueDate, setDueDate] = useState<ISODate>(() => initialDate ?? todayISO());
-  const [view, setView] = useState<MonthView>(() => monthOf(initialDate ?? todayISO()));
-  const [gridOpen, setGridOpen] = useState(false);
+  const [reminderOn, setReminderOn] = useState(true);
+  const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
   const [personError, setPersonError] = useState<string | undefined>(undefined);
   const [amountError, setAmountError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!visible) return;
-    const start = initialDate ?? todayISO();
     setPerson('');
     setAmountText('');
-    setDueDate(start);
-    setView(monthOf(start));
-    setGridOpen(false);
+    setDueDate(initialDate ?? todayISO());
+    setReminderOn(true);
+    setReminderTime(DEFAULT_REMINDER_TIME);
     setPersonError(undefined);
     setAmountError(undefined);
   }, [visible, initialDate]);
@@ -85,16 +72,16 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
       person: parsedPerson.value,
       amount: parsedAmount.value,
       dueDate: parsedDate.value,
+      reminderTime: reminderOn ? reminderTime : null,
     });
   };
 
-  const pick = (iso: ISODate) => {
-    setDueDate(iso);
-    setGridOpen(false);
-  };
-
-  const cells = buildMonthMatrix(view.year, view.month);
   const today = todayISO();
+  const presets: DatePreset[] = [
+    { label: 'TODAY', date: today },
+    { label: '+1 WEEK', date: addDaysISO(today, 7) },
+    { label: '+1 MONTH', date: addDaysISO(today, 30) },
+  ];
 
   return (
     <NeoModal
@@ -135,197 +122,26 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
         helper="THIS IS RESERVED FROM SAFE TO SPEND UNTIL MARKED PAID."
       />
 
-      <View style={styles.dateBlock}>
-        <View style={styles.sectionHead}>
-          <NeoText variant="label" color="#4A4A4A">
-            DUE DATE
-          </NeoText>
-          <NeoText variant="caption" color="#4A4A4A">
-            {dueLabel(dueDate)}
-          </NeoText>
-        </View>
+      <DatePickerField
+        label="DUE DATE"
+        value={dueDate}
+        onChange={setDueDate}
+        presets={presets}
+      />
 
-        <Pressable
-          onPress={() => setGridOpen((open) => !open)}
-          accessibilityRole="button"
-          accessibilityLabel={`Due date ${formatDayLabel(dueDate)}`}
-          accessibilityHint="Opens the month calendar"
-          style={[
-            styles.dateField,
-            {
-              backgroundColor: palette.surface,
-              borderColor: ink,
-              borderWidth,
-              borderRadius: radius,
-            },
-          ]}>
-          <View style={styles.flex}>
-            <NeoText variant="heading">
-              {formatDayLabel(dueDate)}
-              {parseISODate(dueDate)?.getFullYear() !== new Date().getFullYear()
-                ? ` ${parseISODate(dueDate)?.getFullYear()}`
-                : ''}
-            </NeoText>
-            <NeoText variant="caption" color="#4A4A4A">
-              {gridOpen ? 'TAP A DAY BELOW' : 'TAP TO CHANGE'}
-            </NeoText>
-          </View>
-          <ChevronRight
-            size={18}
-            color={ink}
-            strokeWidth={3}
-            style={gridOpen ? styles.chevronOpen : undefined}
-          />
-        </Pressable>
+      <NeoReminder
+        label="DEBT REMINDER"
+        enabled={reminderOn}
+        time={reminderTime}
+        onToggle={setReminderOn}
+        onChangeTime={setReminderTime}
+        hint={describeAlertPlan(dueDate, reminderOn ? reminderTime : null)}
+        accessibilityLabel="Debt reminder"
+      />
 
-        <View style={styles.presets}>
-          <NeoChip label="TODAY" onPress={() => pick(today)} />
-          <NeoChip label="+1 WEEK" onPress={() => pick(addDaysISO(today, 7))} />
-          <NeoChip label="+1 MONTH" onPress={() => pick(addDaysISO(today, 30))} />
-        </View>
-
-        {gridOpen ? (
-          <View
-            style={[
-              styles.calendar,
-              {
-                backgroundColor: palette.inset,
-                borderColor: ink,
-                borderWidth,
-                borderRadius: radius,
-              },
-            ]}>
-            <View style={styles.monthRow}>
-              <NeoButton
-                label="Previous month"
-                iconOnly
-                size="sm"
-                variant="surface"
-                onPress={() =>
-                  setView((current) => addMonths(current.year, current.month, -1))
-                }
-                icon={<ChevronLeft size={16} color={ink} strokeWidth={3} />}
-              />
-              <NeoText variant="label" numberOfLines={1} adjustsFontSizeToFit>
-                {formatMonthYear(view.year, view.month)}
-              </NeoText>
-              <NeoButton
-                label="Next month"
-                iconOnly
-                size="sm"
-                variant="surface"
-                onPress={() => setView((current) => addMonths(current.year, current.month, 1))}
-                icon={<ChevronRight size={16} color={ink} strokeWidth={3} />}
-              />
-            </View>
-
-            <View style={styles.weekRow}>
-              {WEEKDAYS_MINI.map((day, index) => (
-                <View key={`${day}-${index}`} style={styles.cellWrap}>
-                  <NeoText variant="caption" align="center" color="#4A4A4A">
-                    {day}
-                  </NeoText>
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.grid}>
-              {cells.map((iso, index) => {
-                if (!iso) {
-                  return <View key={`blank-${index}`} style={styles.cellWrap} />;
-                }
-                const selected = iso === dueDate;
-                const isTodayCell = iso === today;
-
-                return (
-                  <View key={iso} style={styles.cellWrap}>
-                    <Pressable
-                      onPress={() => pick(iso)}
-                      accessibilityRole="button"
-                      accessibilityLabel={formatDayLabel(iso)}
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.cell,
-                        {
-                          backgroundColor: selected ? palette.accent : palette.surface,
-                          borderColor: ink,
-                          borderWidth: isTodayCell || selected ? 2 : 1,
-                        },
-                      ]}>
-                      <NeoText
-                        variant="mono"
-                        color={selected ? palette.accentInk : ink}
-                        align="center">
-                        {Number(iso.slice(8, 10))}
-                      </NeoText>
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
-      </View>
+      <NeoText variant="caption" color="#3A3A3A">
+        ALERTS FIRE AT THE TIME ABOVE, THE DAY BEFORE AND ON THE DUE DATE.
+      </NeoText>
     </NeoModal>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  dateBlock: {
-    gap: 8,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  dateField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  chevronOpen: {
-    transform: [{ rotate: '90deg' }],
-  },
-  presets: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  calendar: {
-    padding: 8,
-    gap: 4,
-  },
-  monthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 2,
-    paddingBottom: 4,
-  },
-  weekRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 1,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 1,
-  },
-  cellWrap: {
-    width: `${100 / 7}%`,
-    padding: 2,
-  },
-  cell: {
-    aspectRatio: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});

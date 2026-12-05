@@ -16,8 +16,9 @@ import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoText } from '@/components/neo/neo-text';
 import { NeoToggle } from '@/components/neo/neo-toggle';
 import { useTheme } from '@/context/ui-theme';
-import { dueLabel, formatShortDate, isPastDate, todayISO } from '@/lib/date';
+import { dueLabel, formatClockLabel, formatShortDate, isPastDate, todayISO } from '@/lib/date';
 import { formatPeso, pluralize, roundPeso } from '@/lib/format';
+import { resolveReminderTime } from '@/lib/notifications';
 import type { Debt } from '@/types';
 
 export type DebtLedgerProps = {
@@ -41,10 +42,12 @@ export function sortDebts(debts: Debt[]): Debt[] {
 
 function alarmCaption(debt: Debt, enabled: boolean): string {
   if (debt.paid) return 'ALARMS CLEARED';
+  if (debt.reminderTime === null) return 'NO REMINDER FOR THIS DEBT';
   if (!enabled) return 'ALARMS OFF — ENABLE IN STUDIO';
   if (isPastDate(debt.dueDate)) return 'PAST DUE — NO FURTHER ALERTS';
   if (debt.notifications.reminderId || debt.notifications.dueDayId) {
-    return 'ALARM ARMED · 24H BEFORE + 8:00 AM';
+    const clock = resolveReminderTime(debt.reminderTime) ?? '08:00';
+    return `ALARM ARMED · 24H BEFORE + ${formatClockLabel(clock)}`;
   }
   return 'NO ALARM SCHEDULED';
 }
@@ -53,6 +56,7 @@ function alarmArmed(debt: Debt, enabled: boolean): boolean {
   return (
     enabled &&
     !debt.paid &&
+    debt.reminderTime !== null &&
     !isPastDate(debt.dueDate) &&
     Boolean(debt.notifications.reminderId || debt.notifications.dueDayId)
   );

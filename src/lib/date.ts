@@ -221,6 +221,44 @@ export function formatClock(hours: number, minutes: number): string {
   return `${hour12}:${pad2(minutes)} ${suffix}`;
 }
 
+/** The default alert time for a debt when the user never picked one. */
+export const DEFAULT_REMINDER_TIME = '08:00';
+
+/** The preset times offered by the reminder picker. */
+export const REMINDER_PRESETS = ['07:00', '08:00', '12:00', '18:00', '20:00'] as const;
+
+const CLOCK_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** `"HH:MM"` in 24-hour local time. */
+export function isValidClock(value: string | null | undefined): value is string {
+  return typeof value === 'string' && CLOCK_PATTERN.test(value);
+}
+
+export type ClockParts = { hours: number; minutes: number };
+
+export function clockParts(clock: string): ClockParts | null {
+  const match = CLOCK_PATTERN.exec(clock);
+  if (!match) return null;
+  return { hours: Number(match[1]), minutes: Number(match[2]) };
+}
+
+/** `"18:30"` -> `"6:30 PM"` */
+export function formatClockLabel(clock: string): string {
+  const parts = clockParts(clock);
+  if (!parts) return '--:--';
+  return formatClock(parts.hours, parts.minutes);
+}
+
+/**
+ * Moves a clock string by a number of minutes, wrapping around midnight.
+ * Used by the ±30 minute stepper in the reminder field.
+ */
+export function shiftClock(clock: string, deltaMinutes: number): string {
+  const parts = clockParts(clock) ?? { hours: 8, minutes: 0 };
+  const total = (parts.hours * 60 + parts.minutes + deltaMinutes + 1440) % 1440;
+  return `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
+}
+
 function formatWeekdayLong(date: Date): string {
   const long = [
     'SUNDAY',

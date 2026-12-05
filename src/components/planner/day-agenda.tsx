@@ -3,16 +3,24 @@
  * then a composer. Debts are read-only here — settling one belongs to the Vault
  * ledger — but they are impossible to miss, which is the point.
  */
-import { AlertTriangle, Check, Plus, Trash2 } from 'lucide-react-native';
+import { AlertTriangle, Bell, Check, Plus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoCard } from '@/components/neo/neo-card';
 import { NeoInput } from '@/components/neo/neo-input';
+import { NeoReminder } from '@/components/neo/neo-reminder';
 import { NeoText } from '@/components/neo/neo-text';
 import { useTheme } from '@/context/ui-theme';
-import { dueLabel, formatFullDate, isToday } from '@/lib/date';
+import {
+  DEFAULT_REMINDER_TIME,
+  dueLabel,
+  formatClockLabel,
+  formatFullDate,
+  isToday,
+  isValidClock,
+} from '@/lib/date';
 import { formatPeso, pluralize } from '@/lib/format';
 import { parseTaskTitle } from '@/lib/validation';
 import type { Debt, ISODate, Task } from '@/types';
@@ -21,7 +29,9 @@ export type DayAgendaProps = {
   date: ISODate;
   tasks: Task[];
   debts: Debt[];
-  onAddTask: (title: string) => void;
+  /** The planner's day sheet already prints the date in its header. */
+  showHeading?: boolean;
+  onAddTask: (title: string, reminderTime: string | null) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 };
@@ -30,6 +40,7 @@ export function DayAgenda({
   date,
   tasks,
   debts,
+  showHeading = true,
   onAddTask,
   onToggleTask,
   onDeleteTask,
@@ -37,6 +48,8 @@ export function DayAgenda({
   const { palette, radius, borderWidth, ink } = useTheme();
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
+  const [reminderOn, setReminderOn] = useState(false);
+  const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
 
   const add = () => {
     const parsed = parseTaskTitle(title);
@@ -44,7 +57,7 @@ export function DayAgenda({
       setError(parsed.error);
       return;
     }
-    onAddTask(parsed.value);
+    onAddTask(parsed.value, reminderOn ? reminderTime : null);
     setTitle('');
     setError(undefined);
   };
@@ -53,15 +66,17 @@ export function DayAgenda({
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.heading}>
-        <View style={styles.flex}>
-          <NeoText variant="title">{formatFullDate(date)}</NeoText>
-          <NeoText variant="caption" color="#4A4A4A">
-            {isToday(date) ? 'TODAY' : 'SELECTED DAY'} · {pluralize(tasks.length, 'TASK')} ·{' '}
-            {pluralize(debts.length, 'DEBT')}
-          </NeoText>
+      {showHeading ? (
+        <View style={styles.heading}>
+          <View style={styles.flex}>
+            <NeoText variant="title">{formatFullDate(date)}</NeoText>
+            <NeoText variant="caption" color="#4A4A4A">
+              {isToday(date) ? 'TODAY' : 'SELECTED DAY'} · {pluralize(tasks.length, 'TASK')} ·{' '}
+              {pluralize(debts.length, 'DEBT')}
+            </NeoText>
+          </View>
         </View>
-      </View>
+      ) : null}
 
       {debts.map((debt) => (
         <View
@@ -155,15 +170,26 @@ export function DayAgenda({
                 {task.done ? <Check size={14} color={ink} strokeWidth={4} /> : null}
               </Pressable>
 
-              <NeoText
-                variant="body"
-                numberOfLines={3}
-                style={[
-                  styles.taskTitle,
-                  task.done ? styles.taskDone : null,
-                ]}>
-                {task.title}
-              </NeoText>
+              <View style={styles.taskText}>
+                <NeoText
+                  variant="body"
+                  numberOfLines={3}
+                  style={[
+                    styles.taskTitle,
+                    task.done ? styles.taskDone : null,
+                  ]}>
+                  {task.title}
+                </NeoText>
+
+                {isValidClock(task.reminderTime) ? (
+                  <View style={styles.taskReminder}>
+                    <Bell size={10} color="#4A4A4A" strokeWidth={3} />
+                    <NeoText variant="caption" color="#4A4A4A">
+                      {formatClockLabel(task.reminderTime)}
+                    </NeoText>
+                  </View>
+                ) : null}
+              </View>
 
               <Pressable
                 onPress={() => onDeleteTask(task.id)}
@@ -199,6 +225,17 @@ export function DayAgenda({
           returnKeyType="done"
           onSubmitEditing={add}
         />
+
+        <NeoReminder
+          label="TASK REMINDER"
+          enabled={reminderOn}
+          time={reminderTime}
+          onToggle={setReminderOn}
+          onChangeTime={setReminderTime}
+          hint="ONE ALERT ON THIS TASK'S DATE."
+          accessibilityLabel="Task reminder"
+        />
+
         <NeoButton
           label="Add task"
           onPress={add}
@@ -265,7 +302,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   taskTitle: {
+    flexGrow: 0,
+  },
+  taskText: {
     flex: 1,
+    gap: 3,
+  },
+  taskReminder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   taskDone: {
     textDecorationLine: 'line-through',

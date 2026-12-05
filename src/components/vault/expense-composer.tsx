@@ -4,17 +4,16 @@
  * Chips are the fast path — tapping FOOD pre-fills the label and (if the chip
  * has a preset) the amount, leaving only the day to confirm.
  */
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoChip } from '@/components/neo/neo-chip';
 import { NeoInput } from '@/components/neo/neo-input';
 import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoText } from '@/components/neo/neo-text';
-import { useTheme } from '@/context/ui-theme';
-import { addDaysISO, formatDayLabel, isToday, todayISO } from '@/lib/date';
+import { DatePickerField, type DatePreset } from '@/components/vault/date-picker-field';
+import { addDaysISO, todayISO } from '@/lib/date';
 import { formatPeso, toAmountInput } from '@/lib/format';
 import {
   MAX_NAME_LENGTH,
@@ -50,7 +49,6 @@ export function ExpenseComposer({
   onClose,
   onSubmit,
 }: ExpenseComposerProps) {
-  const { palette, borderWidth, radius } = useTheme();
   const [name, setName] = useState('');
   const [amountText, setAmountText] = useState('');
   const [date, setDate] = useState<ISODate>(() => initialDate ?? todayISO());
@@ -107,9 +105,14 @@ export function ExpenseComposer({
     });
   };
 
-  const shiftDay = (delta: number) => {
-    setDate((current) => addDaysISO(current, delta));
-  };
+  const today = todayISO();
+  const yesterday = addDaysISO(today, -1);
+  const presets: DatePreset[] = [
+    { label: 'TODAY', date: today },
+    { label: 'YESTERDAY', date: yesterday },
+  ];
+  const describeExpenseDate = (iso: ISODate) =>
+    iso === today ? 'TODAY' : iso === yesterday ? 'YESTERDAY' : iso < today ? 'EARLIER' : 'UPCOMING';
 
   return (
     <NeoModal
@@ -179,58 +182,13 @@ export function ExpenseComposer({
         onSubmitEditing={submit}
       />
 
-      <View style={styles.dateBlock}>
-        <NeoText variant="label" color="#4A4A4A">
-          WHEN?
-        </NeoText>
-
-        <View
-          style={[
-            styles.stepper,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.ink,
-              borderWidth,
-              borderRadius: radius,
-            },
-          ]}>
-          <NeoButton
-            label="Previous day"
-            iconOnly
-            size="sm"
-            variant="surface"
-            onPress={() => shiftDay(-1)}
-            icon={<ChevronLeft size={18} color={palette.ink} strokeWidth={3} />}
-          />
-
-          <Pressable
-            onPress={() => setDate(todayISO())}
-            accessibilityRole="button"
-            accessibilityLabel="Jump to today"
-            accessibilityHint="Resets the expense date to today"
-            style={styles.dateCenter}>
-            <NeoText variant="heading" numberOfLines={1} adjustsFontSizeToFit>
-              {formatDayLabel(date)}
-            </NeoText>
-            <NeoText variant="caption" color={isToday(date) ? palette.accent : '#4A4A4A'}>
-              {isToday(date)
-                ? 'TODAY'
-                : date === addDaysISO(todayISO(), -1)
-                  ? 'YESTERDAY'
-                  : 'TAP FOR TODAY'}
-            </NeoText>
-          </Pressable>
-
-          <NeoButton
-            label="Next day"
-            iconOnly
-            size="sm"
-            variant="surface"
-            onPress={() => shiftDay(1)}
-            icon={<ChevronRight size={18} color={palette.ink} strokeWidth={3} />}
-          />
-        </View>
-      </View>
+      <DatePickerField
+        label="WHEN?"
+        value={date}
+        onChange={setDate}
+        presets={presets}
+        describeDate={describeExpenseDate}
+      />
     </NeoModal>
   );
 }
@@ -243,22 +201,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     paddingRight: 8,
-  },
-  dateBlock: {
-    gap: 6,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 4,
-    gap: 4,
-  },
-  dateCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 4,
   },
 });

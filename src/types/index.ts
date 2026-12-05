@@ -33,6 +33,12 @@ export type Debt = {
   createdAt: number;
   note?: string;
   /**
+   * Local `HH:MM` time for the day-before and due-day alerts.
+   * `null` = alarms switched off for this debt; `undefined` = legacy record,
+   * which keeps the 8:00 AM default.
+   */
+  reminderTime?: string | null;
+  /**
    * Native notification identifiers returned by `expo-notifications`.
    * Persisted so we can cancel them the moment a debt is marked paid or deleted.
    */
@@ -48,6 +54,10 @@ export type Task = {
   date: ISODate;
   done: boolean;
   createdAt: number;
+  /** Local `HH:MM` alert time on the task's own date. `null` = no reminder. */
+  reminderTime?: string | null;
+  /** Native notification id, persisted so it can be cancelled precisely. */
+  notificationId?: string | null;
 };
 
 export type QuickChip = {
@@ -148,6 +158,7 @@ export type StoreAction =
   | { type: 'addTask'; task: Task }
   | { type: 'toggleTask'; id: string }
   | { type: 'deleteTask'; id: string }
+  | { type: 'setTaskNotification'; id: string; notificationId: string | null }
   | { type: 'addChip'; chip: QuickChip }
   | { type: 'deleteChip'; id: string }
   | { type: 'updateSettings'; patch: Partial<Settings> }

@@ -309,15 +309,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   weekCell: {
-    width: `${100 / 7}%`,
+    width: '14.28%',
+    maxWidth: '14.28%',
     paddingVertical: 5,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignContent: 'flex-start',
   },
   cellWrap: {
-    width: `${100 / 7}%`,
+    width: '14.28%',
+    maxWidth: '14.28%',
     minHeight: CELL_HEIGHT,
   },
   cell: {
