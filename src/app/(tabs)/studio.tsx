@@ -98,14 +98,24 @@ export default function StudioScreen() {
               void actions.updateSettings({ paletteId: id });
               if (id === 'custom' && !settings.customColors) {
                 void actions.updateSettings({
-                  customColors: { bg: '#F4F4F0', primary: '#FFD60A', alt: '#3A86FF' },
+                  customColors: {
+                    bg: '#F4F4F0',
+                    card: '#FFFFFF',
+                    primary: '#FFD60A',
+                    alt: '#3A86FF',
+                  },
                 });
               }
             }}
             onCustomColorChange={(field, value) => {
               void actions.updateSettings({
                 customColors: {
-                  ...(settings.customColors ?? { bg: '#F4F4F0', primary: '#FFD60A', alt: '#3A86FF' }),
+                  ...(settings.customColors ?? {
+                    bg: '#F4F4F0',
+                    card: '#FFFFFF',
+                    primary: '#FFD60A',
+                    alt: '#3A86FF',
+                  }),
                   [field]: value,
                 },
               });

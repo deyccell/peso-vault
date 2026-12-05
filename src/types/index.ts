@@ -110,8 +110,13 @@ export type Settings = {
   notificationsEnabled: boolean;
   /** User-defined colors when paletteId === 'custom'. */
   customColors?: {
+    /** Screen canvas behind the cards. */
     bg: string;
+    /** Card / sheet fill. */
+    card: string;
+    /** Primary action / header color. */
     primary: string;
+    /** Secondary / accent color. */
     alt: string;
   };
 };

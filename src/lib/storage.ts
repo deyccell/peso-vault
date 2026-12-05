@@ -226,6 +226,7 @@ export function normalizeSettings(value: unknown): Settings {
     ...(customColorsRecord && {
       customColors: {
         bg: asString(customColorsRecord.bg) || '#F4F4F0',
+        card: asString(customColorsRecord.card) || '#FFFFFF',
         primary: asString(customColorsRecord.primary) || '#FFD60A',
         alt: asString(customColorsRecord.alt) || '#3A86FF',
       },

@@ -199,15 +199,20 @@ export function getPalette(id: PaletteId | string | undefined | null): Palette {
   return PALETTES['retro-cream'];
 }
 
-/** Builds a full Palette from the user's 3 custom color picks. */
-export function buildCustomPalette(colors: { bg: string; primary: string; alt: string }): Palette {
-  const { bg, primary, alt } = colors;
+/** Builds a full Palette from the user's 4 custom color picks. */
+export function buildCustomPalette(colors: {
+  bg: string;
+  card: string;
+  primary: string;
+  alt: string;
+}): Palette {
+  const { bg, card, primary, alt } = colors;
   return {
     id: 'custom',
     name: 'CUSTOM',
     tagline: 'Your own mix',
     bg,
-    surface: '#FFFFFF',
+    surface: card,
     inset: blendHex(bg, '#FFFFFF', 0.85),
     ink: INK,
     accent: primary,

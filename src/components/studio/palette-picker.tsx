@@ -1,35 +1,43 @@
 /**
  * Palette picker with built-in palettes plus a CUSTOM builder.
  *
- * Tapping CUSTOM reveals three compact rows of curated Neo-Brutalist color
- * swatches for Background Color, Primary Card Color, and Accent/Highlight
- * Color, so the user can mix-and-match their own theme live.
+ * Tapping CUSTOM reveals four Neo-Brutalist color selector rows
+ * (BACKGROUND, CARDS, PRIMARY, ACCENT). Tapping any row opens a modal
+ * with a full interactive ColorPicker so the user can pick any color
+ * in the spectrum and see it applied live across the whole app.
  */
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import ColorPicker, { HueSlider, Panel1 } from 'reanimated-color-picker';
+
+import { NeoButton } from '@/components/neo/neo-button';
+import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoText } from '@/components/neo/neo-text';
 import { PALETTE_LIST } from '@/constants/palettes';
 import { hardShadow, useTheme } from '@/context/ui-theme';
 import type { PaletteId } from '@/types';
 
-type CustomColorField = 'bg' | 'primary' | 'alt';
+type CustomColorField = 'bg' | 'card' | 'primary' | 'alt';
 
 const CUSTOM_DEFAULTS = {
   bg: '#F4F4F0',
+  card: '#FFFFFF',
   primary: '#FFD60A',
   alt: '#3A86FF',
 };
 
-const CURATED_COLORS = [
-  '#FFD60A', '#3A86FF', '#FF6B4A', '#C084FC', '#84A98C', '#FF70A6',
-  '#BEF264', '#E07A5F', '#70D6FF', '#F472B6', '#22C55E', '#EF4444',
+const CUSTOM_FIELDS: { field: CustomColorField; label: string }[] = [
+  { field: 'bg', label: 'BACKGROUND' },
+  { field: 'card', label: 'CARDS' },
+  { field: 'primary', label: 'PRIMARY' },
+  { field: 'alt', label: 'ACCENT' },
 ];
 
 export type PalettePickerProps = {
   activeId: PaletteId;
-  customColors?: { bg: string; primary: string; alt: string } | null;
+  customColors?: { bg: string; card: string; primary: string; alt: string } | null;
   onSelect: (id: PaletteId) => void;
   onCustomColorChange?: (field: CustomColorField, value: string) => void;
 };
@@ -43,13 +51,34 @@ export function PalettePicker({
   const { radius, borderWidth, ink } = useTheme();
   const [editingCustom, setEditingCustom] = useState<{
     bg: string;
+    card: string;
     primary: string;
     alt: string;
   }>(
     customColors ?? CUSTOM_DEFAULTS,
   );
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [editingField, setEditingField] = useState<CustomColorField | null>(null);
+  const [pickerColor, setPickerColor] = useState('#FFD60A');
 
   const isCustom = activeId === 'custom';
+
+  const openColorPicker = (field: CustomColorField) => {
+    setEditingField(field);
+    setPickerColor(editingCustom[field]);
+    setColorPickerOpen(true);
+  };
+
+  const closeColorPicker = () => {
+    setColorPickerOpen(false);
+    setEditingField(null);
+  };
+
+  const applyColor = (value: string) => {
+    if (!editingField) return;
+    setEditingCustom((prev) => ({ ...prev, [editingField]: value }));
+    void onCustomColorChange?.(editingField, value);
+  };
 
   return (
     <View style={styles.container}>
@@ -137,6 +166,7 @@ export function PalettePicker({
           ]}>
           <View style={styles.swatches}>
             <View style={[styles.swatch, { backgroundColor: editingCustom.bg, borderColor: ink }]} />
+            <View style={[styles.swatch, { backgroundColor: editingCustom.card, borderColor: ink }]} />
             <View style={[styles.swatch, { backgroundColor: editingCustom.primary, borderColor: ink }]} />
             <View style={[styles.swatch, { backgroundColor: editingCustom.alt, borderColor: ink }]} />
           </View>
@@ -166,41 +196,71 @@ export function PalettePicker({
       {/* Custom color controls — full-width section below the grid */}
       {isCustom && (
         <View style={styles.customControls}>
-          {[
-            { field: 'bg' as CustomColorField, label: 'BACKGROUND COLOR', value: editingCustom.bg },
-            { field: 'primary' as CustomColorField, label: 'PRIMARY CARD COLOR', value: editingCustom.primary },
-            { field: 'alt' as CustomColorField, label: 'ACCENT HIGHLIGHT', value: editingCustom.alt },
-          ].map(({ field, label, value }) => (
-            <View key={field} style={styles.customRow}>
-              <NeoText variant="caption" color="#3A3A3A" style={styles.customLabel}>
-                {label}
-              </NeoText>
-              <View style={styles.customSwatches}>
-                {CURATED_COLORS.map((color) => (
-                  <Pressable
-                    key={color}
-                    onPress={() => {
-                      setEditingCustom((prev) => ({ ...prev, [field]: color }));
-                      void onCustomColorChange?.(field, color);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${label} ${color}`}
-                    accessibilityState={{ selected: value === color }}
-                    style={[
-                      styles.customSwatch,
-                      {
-                        backgroundColor: color,
-                        borderColor: value === color ? ink : 'transparent',
-                        borderWidth: value === color ? 2 : 0,
-                      },
-                    ]}
-                  />
-                ))}
-              </View>
-            </View>
-          ))}
+          {CUSTOM_FIELDS.map(({ field, label }) => {
+            const value = editingCustom[field];
+            return (
+              <Pressable
+                key={field}
+                onPress={() => openColorPicker(field)}
+                accessibilityRole="button"
+                accessibilityLabel={`Change ${label} color`}
+                style={[
+                  styles.colorRow,
+                  {
+                    borderColor: ink,
+                    borderWidth,
+                    borderRadius: radius,
+                  },
+                ]}>
+                <View style={styles.colorLabel}>
+                  <NeoText variant="heading" color={ink}>
+                    {label}
+                  </NeoText>
+                </View>
+                <View style={[styles.colorSwatch, { backgroundColor: value, borderColor: ink }]} />
+                <NeoText variant="mono" color={ink} style={styles.colorHex}>
+                  {value}
+                </NeoText>
+              </Pressable>
+            );
+          })}
         </View>
       )}
+
+      {/* Color Picker Modal */}
+      <NeoModal
+        visible={colorPickerOpen}
+        onClose={closeColorPicker}
+        title={editingField
+          ? CUSTOM_FIELDS.find((f) => f.field === editingField)?.label.toUpperCase() ?? 'COLOR'
+          : 'COLOR'}
+        subtitle="PICK ANY COLOR IN THE SPECTRUM"
+        footer={
+          <>
+            <NeoButton
+              label="APPLY COLOR"
+              onPress={() => applyColor(pickerColor)}
+              fullWidth
+              size="lg"
+            />
+            <NeoButton
+              label="Cancel"
+              variant="surface"
+              size="sm"
+              onPress={closeColorPicker}
+              fullWidth
+            />
+          </>
+        }>
+          <ColorPicker
+            value={pickerColor}
+            onChangeJS={(color) => setPickerColor(color.hex)}
+            style={styles.colorPicker}
+          >
+            <Panel1 style={styles.panel1} />
+            <HueSlider style={styles.hueSlider} />
+          </ColorPicker>
+      </NeoModal>
     </View>
   );
 }
@@ -244,25 +304,38 @@ const styles = StyleSheet.create({
   },
   customControls: {
     width: '100%',
-    gap: 8,
+    gap: 10,
   },
-  customRow: {
-    flexDirection: 'column',
-    gap: 8,
-  },
-  customLabel: {
-    alignSelf: 'flex-start',
-  },
-  customSwatches: {
-    width: '100%',
+  colorRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
   },
-  customSwatch: {
-    width: 26,
-    height: 26,
-    borderWidth: 2,
-    borderRadius: 6,
+  colorLabel: {
+    flex: 1,
+  },
+  colorSwatch: {
+    width: 40,
+    height: 40,
+    borderWidth: 3,
+    borderRadius: 8,
+  },
+  colorHex: {
+    width: 80,
+    textAlign: 'right',
+  },
+  colorPicker: {
+    flex: 1,
+  },
+  panel1: {
+    flex: 1,
+    height: 260,
+  },
+  hueSlider: {
+    height: 40,
+    marginHorizontal: 16,
   },
 });
