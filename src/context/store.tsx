@@ -1,0 +1,513 @@
+/**
+ * The single source of truth.
+ *
+ * State is a plain serializable object persisted to AsyncStorage (debounced),
+ * mutated through an exhaustive reducer, and never trusted from disk without
+ * sanitizing (see `lib/storage.ts`).
+ *
+ * Side effects that touch native APIs (notifications) live in the action layer,
+ * not the reducer, so the reducer stays pure and replayable.
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from 'react';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+
+import { getPalette, INK } from '@/constants/palettes';
+import { createId } from '@/lib/id';
+import { roundPeso } from '@/lib/format';
+import {
+  cancelDebtNotifications,
+  configureNotificationChannel,
+  reconcileDebtNotifications,
+  requestNotificationPermission,
+  scheduleDebtNotifications,
+} from '@/lib/notifications';
+import { clearState, createInitialState, loadState, saveState } from '@/lib/storage';
+import type {
+  Debt,
+  Expense,
+  ISODate,
+  MoneySummary,
+  PersistedState,
+  QuickChip,
+  Settings,
+  StoreAction,
+  Task,
+} from '@/types';
+
+export type AddExpenseInput = {
+  name: string;
+  amount: number;
+  date: ISODate;
+  chipId?: string;
+};
+
+export type AddDebtInput = {
+  person: string;
+  amount: number;
+  dueDate: ISODate;
+  note?: string;
+};
+
+export type AddTaskInput = {
+  title: string;
+  date: ISODate;
+};
+
+export type AddChipInput = {
+  label: string;
+  amount: number | null;
+};
+
+export type FinanceActions = {
+  setStartingBalance: (amount: number) => void;
+  addExpense: (input: AddExpenseInput) => void;
+  deleteExpense: (id: string) => void;
+  addDebt: (input: AddDebtInput) => Promise<void>;
+  toggleDebtPaid: (id: string) => Promise<void>;
+  deleteDebt: (id: string) => Promise<void>;
+  addTask: (input: AddTaskInput) => void;
+  toggleTask: (id: string) => void;
+  deleteTask: (id: string) => void;
+  addChip: (input: AddChipInput) => void;
+  deleteChip: (id: string) => void;
+  /** Resolves `false` when the user denied notification permission. */
+  updateSettings: (patch: Partial<Settings>) => Promise<boolean>;
+  resetAll: () => Promise<void>;
+};
+
+type StoreContextValue = {
+  state: PersistedState;
+  hydrated: boolean;
+  summary: MoneySummary;
+  dispatch: Dispatch<StoreAction>;
+  actions: FinanceActions;
+};
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+export function computeSummary(state: PersistedState): MoneySummary {
+  const spent = roundPeso(
+    state.expenses.reduce((total, expense) => total + expense.amount, 0),
+  );
+  const unpaidDebt = roundPeso(
+    state.debts.reduce((total, debt) => (debt.paid ? total : total + debt.amount), 0),
+  );
+  const paidDebt = roundPeso(
+    state.debts.reduce((total, debt) => (debt.paid ? total + debt.amount : total), 0),
+  );
+  const moneyLeft = roundPeso(state.startingBalance - spent);
+
+  return {
+    startingBalance: state.startingBalance,
+    spent,
+    moneyLeft,
+    unpaidDebt,
+    paidDebt,
+    // The headline metric: cash actually free to spend, not just cash on hand.
+    safeToSpend: roundPeso(moneyLeft - unpaidDebt),
+  };
+}
+
+export function financeReducer(state: PersistedState, action: StoreAction): PersistedState {
+  switch (action.type) {
+    case 'hydrate':
+      return action.state;
+
+    case 'setStartingBalance':
+      return { ...state, startingBalance: Math.max(0, roundPeso(action.amount)) };
+
+    case 'addExpense':
+      return { ...state, expenses: [action.expense, ...state.expenses] };
+
+    case 'deleteExpense':
+      return {
+        ...state,
+        expenses: state.expenses.filter((expense) => expense.id !== action.id),
+      };
+
+    case 'addDebt':
+      return { ...state, debts: [action.debt, ...state.debts] };
+
+    case 'updateDebt':
+      return {
+        ...state,
+        debts: state.debts.map((debt) =>
+          debt.id === action.id ? { ...debt, ...action.patch } : debt,
+        ),
+      };
+
+    case 'deleteDebt':
+      return { ...state, debts: state.debts.filter((debt) => debt.id !== action.id) };
+
+    case 'setDebtNotifications':
+      return {
+        ...state,
+        debts: state.debts.map((debt) =>
+          debt.id === action.id ? { ...debt, notifications: action.notifications } : debt,
+        ),
+      };
+
+    case 'addTask':
+      return { ...state, tasks: [action.task, ...state.tasks] };
+
+    case 'toggleTask':
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === action.id ? { ...task, done: !task.done } : task,
+        ),
+      };
+
+    case 'deleteTask':
+      return { ...state, tasks: state.tasks.filter((task) => task.id !== action.id) };
+
+    case 'addChip':
+      return { ...state, quickChips: [...state.quickChips, action.chip] };
+
+    case 'deleteChip':
+      return {
+        ...state,
+        quickChips: state.quickChips.filter((chip) => chip.id !== action.id),
+      };
+
+    case 'updateSettings':
+      return { ...state, settings: { ...state.settings, ...action.patch } };
+
+    case 'clearExpenses':
+      return { ...state, expenses: [] };
+
+    case 'clearPaidDebts':
+      return { ...state, debts: state.debts.filter((debt) => !debt.paid) };
+
+    case 'resetAll':
+      return createInitialState();
+
+    default: {
+      // Exhaustiveness guard: adding a StoreAction without handling it fails here.
+      const never: never = action;
+      return never;
+    }
+  }
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<PersistedState>(() => createInitialState());
+  const [hydrated, setHydrated] = useState(false);
+
+  const stateRef = useRef(state);
+  const hydratedRef = useRef(false);
+
+  const dispatch = useCallback<Dispatch<StoreAction>>((action) => {
+    setState((previous) => financeReducer(previous, action));
+  }, []);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  // ---------------------------------------------------------------- hydration
+  useEffect(() => {
+    let alive = true;
+
+    const boot = async () => {
+      await configureNotificationChannel();
+      const loaded = await loadState();
+      if (!alive) return;
+      stateRef.current = loaded;
+      hydratedRef.current = true;
+      setState(loaded);
+      setHydrated(true);
+    };
+
+    void boot();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // ------------------------------------------------------------- auto-persist
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const timer = setTimeout(() => {
+      void saveState(state);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  // Flush immediately when the app leaves the foreground: iOS can suspend a
+  // backgrounded process before the debounce fires.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' && hydratedRef.current) {
+        void saveState(stateRef.current);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // Rebuild native alarms once so the ledger and the OS agree after a relaunch.
+  useEffect(() => {
+    if (!hydrated) return;
+    const current = stateRef.current;
+    if (!current) return;
+
+    let alive = true;
+    const sync = async () => {
+      const updates = await reconcileDebtNotifications(current.debts, {
+        enabled: current.settings.notificationsEnabled,
+      });
+      if (!alive) return;
+      updates.forEach((update) => {
+        dispatch({
+          type: 'setDebtNotifications',
+          id: update.id,
+          notifications: update.notifications,
+        });
+      });
+    };
+
+    void sync();
+    return () => {
+      alive = false;
+    };
+  }, [hydrated, dispatch]);
+
+  const actions = useMemo<FinanceActions>(() => {
+    const read = () => stateRef.current;
+
+    const applyNotifications = (id: string, notifications: Debt['notifications']) => {
+      dispatch({ type: 'setDebtNotifications', id, notifications });
+    };
+
+    return {
+      setStartingBalance: (amount) => {
+        dispatch({ type: 'setStartingBalance', amount });
+      },
+
+      addExpense: ({ name, amount, date, chipId }) => {
+        const expense: Expense = {
+          id: createId('exp'),
+          name,
+          amount: roundPeso(amount),
+          date,
+          createdAt: Date.now(),
+          ...(chipId ? { chipId } : {}),
+        };
+        dispatch({ type: 'addExpense', expense });
+      },
+
+      deleteExpense: (id) => {
+        dispatch({ type: 'deleteExpense', id });
+      },
+
+      addDebt: async ({ person, amount, dueDate, note }) => {
+        const debt: Debt = {
+          id: createId('debt'),
+          person,
+          amount: roundPeso(amount),
+          dueDate,
+          paid: false,
+          createdAt: Date.now(),
+          notifications: { reminderId: null, dueDayId: null },
+          ...(note ? { note } : {}),
+        };
+        dispatch({ type: 'addDebt', debt });
+
+        const settings = read().settings;
+        if (!settings.notificationsEnabled) return;
+
+        const granted = await requestNotificationPermission();
+        if (!granted) return;
+
+        const notifications = await scheduleDebtNotifications(debt);
+        applyNotifications(debt.id, notifications);
+      },
+
+      toggleDebtPaid: async (id) => {
+        const debt = read().debts.find((item) => item.id === id);
+        if (!debt) return;
+
+        const paid = !debt.paid;
+        dispatch({ type: 'updateDebt', id, patch: { paid } });
+
+        if (paid) {
+          await cancelDebtNotifications(debt.notifications);
+          applyNotifications(id, { reminderId: null, dueDayId: null });
+          return;
+        }
+
+        if (!read().settings.notificationsEnabled) return;
+        const notifications = await scheduleDebtNotifications({ ...debt, paid: false });
+        applyNotifications(id, notifications);
+      },
+
+      deleteDebt: async (id) => {
+        const debt = read().debts.find((item) => item.id === id);
+        if (debt) await cancelDebtNotifications(debt.notifications);
+        dispatch({ type: 'deleteDebt', id });
+      },
+
+      addTask: ({ title, date }) => {
+        const task: Task = {
+          id: createId('task'),
+          title,
+          date,
+          done: false,
+          createdAt: Date.now(),
+        };
+        dispatch({ type: 'addTask', task });
+      },
+
+      toggleTask: (id) => {
+        dispatch({ type: 'toggleTask', id });
+      },
+
+      deleteTask: (id) => {
+        dispatch({ type: 'deleteTask', id });
+      },
+
+      addChip: ({ label, amount }) => {
+        const chip: QuickChip = {
+          id: createId('chip'),
+          label,
+          amount: amount === null ? null : roundPeso(amount),
+        };
+        dispatch({ type: 'addChip', chip });
+      },
+
+      deleteChip: (id) => {
+        dispatch({ type: 'deleteChip', id });
+      },
+
+      updateSettings: async (patch) => {
+        const current = read();
+        const enabling = patch.notificationsEnabled === true;
+        const disabling = patch.notificationsEnabled === false;
+
+        if (enabling && !current.settings.notificationsEnabled) {
+          dispatch({ type: 'updateSettings', patch });
+          const granted = await requestNotificationPermission();
+          if (!granted) {
+            dispatch({ type: 'updateSettings', patch: { notificationsEnabled: false } });
+            return false;
+          }
+          const updates = await reconcileDebtNotifications(current.debts, { enabled: true });
+          updates.forEach((update) => applyNotifications(update.id, update.notifications));
+          return true;
+        }
+
+        dispatch({ type: 'updateSettings', patch });
+
+        if (disabling) {
+          const updates = await reconcileDebtNotifications(current.debts, { enabled: false });
+          updates.forEach((update) => applyNotifications(update.id, update.notifications));
+        }
+        return true;
+      },
+
+      resetAll: async () => {
+        await reconcileDebtNotifications(read().debts, { enabled: false });
+        await clearState();
+        dispatch({ type: 'resetAll' });
+      },
+    };
+  }, [dispatch]);
+
+  const summary = useMemo(() => computeSummary(state), [state]);
+
+  const value = useMemo<StoreContextValue>(
+    () => ({ state, hydrated, summary, dispatch, actions }),
+    [state, hydrated, summary, dispatch, actions],
+  );
+
+  if (!hydrated) {
+    return <BootScreen />;
+  }
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+function BootScreen() {
+  const palette = getPalette('retro-cream');
+  return (
+    <View style={[styles.bootScreen, { backgroundColor: palette.bg }]}>
+      <View
+        style={[
+          styles.bootCard,
+          {
+            backgroundColor: palette.surface,
+            borderColor: INK,
+            shadowColor: INK,
+            shadowOffset: { width: 6, height: 6 },
+            shadowOpacity: 1,
+            shadowRadius: 0,
+          },
+        ]}>
+        <Text style={styles.bootTitle}>PESO VAULT</Text>
+        <Text style={styles.bootSubtitle}>LOADING YOUR LEDGER</Text>
+        <ActivityIndicator color={INK} />
+      </View>
+    </View>
+  );
+}
+
+export function useStore(): StoreContextValue {
+  const context = useContext(StoreContext);
+  if (!context) {
+    throw new Error('useStore must be used inside <StoreProvider>.');
+  }
+  return context;
+}
+
+/** Narrow subscription for consumers that only care about Studio settings. */
+export function useAppSettings(): Settings {
+  return useStore().state.settings;
+}
+
+/** Convenience wrapper used by every screen. */
+export function useFinance() {
+  const { state, summary, actions, hydrated } = useStore();
+  return { state, summary, actions, hydrated };
+}
+
+const styles = StyleSheet.create({
+  bootScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  bootCard: {
+    width: '100%',
+    maxWidth: 320,
+    borderWidth: 3,
+    borderRadius: 8,
+    paddingVertical: 32,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 10,
+  },
+  bootTitle: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 1,
+    color: INK,
+  },
+  bootSubtitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 2,
+    color: INK,
+    marginBottom: 8,
+  },
+});
