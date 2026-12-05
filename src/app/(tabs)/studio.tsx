@@ -128,7 +128,7 @@ export default function StudioScreen() {
           />
         </NeoSection>
 
-        <NeoSection title="BEHAVIOR" caption="FEEDBACK AND DEBT ALARMS">
+        <NeoSection title="BEHAVIOR" caption="FEEDBACK AND REMINDERS">
           <NeoCard padded={false}>
             <View style={styles.row}>
               <View style={styles.flex}>
@@ -150,9 +150,9 @@ export default function StudioScreen() {
 
             <View style={styles.row}>
               <View style={styles.flex}>
-                <NeoText variant="heading">DEBT ALARMS</NeoText>
+                <NeoText variant="heading">REMINDERS</NeoText>
                 <NeoText variant="caption" color="#4A4A4A">
-                  8:00 AM THE DAY BEFORE AND ON THE DUE DATE. CANCELED WHEN PAID.
+                  LOCAL ALERTS FOR SCHEDULED DEBTS AND TO-DO TASKS. CANCELED WHEN COMPLETED.
                 </NeoText>
               </View>
               <NeoToggle
@@ -160,7 +160,7 @@ export default function StudioScreen() {
                 onChange={(next) => {
                   void toggleAlerts(next);
                 }}
-                accessibilityLabel="Debt notifications"
+                accessibilityLabel="Reminder notifications"
               />
             </View>
 
@@ -229,7 +229,7 @@ export default function StudioScreen() {
         <View style={[styles.resetCard, { backgroundColor: palette.inset, borderColor: ink, borderWidth }]}>
           <NeoText variant="heading">YOU WILL LOSE:</NeoText>
           <Bullet>YOUR STARTING BALANCE AND EVERY EXPENSE</Bullet>
-          <Bullet>ALL DEBTS AND THEIR SCHEDULED ALARMS</Bullet>
+          <Bullet>ALL DEBTS AND THEIR SCHEDULED REMINDERS</Bullet>
           <Bullet>PLANNER TASKS, QUICK CHIPS AND THE WALLPAPER</Bullet>
           <NeoText variant="caption" color="#3A3A3A">
             THE APP RETURNS TO ITS FIRST-LAUNCH STATE.

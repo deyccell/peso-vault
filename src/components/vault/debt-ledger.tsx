@@ -13,13 +13,14 @@ import { NeoButton } from '@/components/neo/neo-button';
 import { NeoCard } from '@/components/neo/neo-card';
 import { NeoEmpty } from '@/components/neo/neo-empty';
 import { NeoModal } from '@/components/neo/neo-modal';
+import { NeoSegmented } from '@/components/neo/neo-segmented';
 import { NeoText } from '@/components/neo/neo-text';
 import { NeoToggle } from '@/components/neo/neo-toggle';
 import { useTheme } from '@/context/ui-theme';
 import { dueLabel, formatClockLabel, formatShortDate, isPastDate, todayISO } from '@/lib/date';
 import { formatPeso, pluralize, roundPeso } from '@/lib/format';
 import { resolveReminderTime } from '@/lib/notifications';
-import type { Debt } from '@/types';
+import type { Debt, DebtDirection } from '@/types';
 
 export type DebtLedgerProps = {
   debts: Debt[];
@@ -28,6 +29,8 @@ export type DebtLedgerProps = {
   onTogglePaid: (id: string) => void;
   onDelete: (id: string) => void;
 };
+
+type DirectionFilter = 'all' | 'owe' | 'owed';
 
 function byDueDateAsc(a: Debt, b: Debt): number {
   return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0;
@@ -71,9 +74,14 @@ export function DebtLedger({
 }: DebtLedgerProps) {
   const { palette, radius, borderWidth, ink } = useTheme();
   const [pending, setPending] = useState<Debt | null>(null);
+  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all');
 
   const sorted = useMemo(() => sortDebts(debts), [debts]);
-  const unpaid = useMemo(() => sorted.filter((debt) => !debt.paid), [sorted]);
+  const filtered = useMemo(() => {
+    if (directionFilter === 'all') return sorted;
+    return sorted.filter((debt) => debt.direction === directionFilter);
+  }, [sorted, directionFilter]);
+  const unpaid = useMemo(() => filtered.filter((debt) => !debt.paid), [filtered]);
   const unpaidTotal = useMemo(
     () => roundPeso(unpaid.reduce((sum, debt) => sum + debt.amount, 0)),
     [unpaid],
@@ -92,6 +100,17 @@ export function DebtLedger({
 
   return (
     <View style={styles.wrap}>
+      <NeoSegmented
+        label="FILTER"
+        value={directionFilter}
+        options={[
+          { value: 'all', label: 'ALL' },
+          { value: 'owe', label: 'I OWE' },
+          { value: 'owed', label: 'OWES ME' },
+        ]}
+        onChange={(value) => setDirectionFilter(value as DirectionFilter)}
+      />
+
       <NeoCard padded={false} radius={radius} shadowDepth={3}>
         <View
           style={[
@@ -119,7 +138,7 @@ export function DebtLedger({
           </NeoText>
         </View>
 
-        {sorted.map((debt, index) => {
+        {filtered.map((debt, index) => {
           const overdue = !debt.paid && isPastDate(debt.dueDate);
           const armed = alarmArmed(debt, notificationsEnabled);
           const badgeBg = debt.paid
@@ -152,6 +171,18 @@ export function DebtLedger({
                   style={debt.paid ? styles.struck : undefined}>
                   {debt.person}
                 </NeoText>
+
+                {debt.direction === 'owed' ? (
+                  <View
+                    style={[
+                      styles.owedBadge,
+                      { borderColor: ink, backgroundColor: palette.alt },
+                    ]}>
+                    <NeoText variant="caption" color={palette.altInk}>
+                      OWES YOU
+                    </NeoText>
+                  </View>
+                ) : null}
 
                 <View style={styles.badgeRow}>
                   <View
@@ -314,6 +345,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  owedBadge: {
+    marginTop: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderWidth: 1.5,
+    borderRadius: 3,
+    alignSelf: 'flex-start',
   },
   struck: {
     textDecorationLine: 'line-through',

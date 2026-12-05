@@ -6,7 +6,7 @@
  * unpaid debt tag and up to two task titles as sticker pills. Anything that
  * doesn't fit collapses into a `+N MORE` line so the six rows never stretch.
  */
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { NeoText } from '@/components/neo/neo-text';
 import { hardShadow, useTheme } from '@/context/ui-theme';
@@ -51,6 +51,10 @@ export type MonthGridProps = {
   today: ISODate;
   marks: Record<ISODate, DayMark>;
   onSelect: (date: ISODate) => void;
+  /** Wallpaper URI rendered behind the grid, clipped to the inner border radius. */
+  wallpaperUri: string | null;
+  /** Black scrim opacity over the wallpaper (0 to 0.9). */
+  overlay: number;
 };
 
 export function MonthGrid({
@@ -60,6 +64,8 @@ export function MonthGrid({
   today,
   marks,
   onSelect,
+  wallpaperUri,
+  overlay,
 }: MonthGridProps) {
   const { palette, radius, borderWidth, ink, shadow } = useTheme();
   const cells = buildMonthMatrix(year, month);
@@ -77,6 +83,24 @@ export function MonthGrid({
               borderRadius: radius,
             },
           ]}>
+          {wallpaperUri ? (
+            <Image
+              source={{ uri: wallpaperUri }}
+              style={[
+                styles.wallpaperImage,
+                { borderRadius: Math.max(0, radius - borderWidth) },
+              ]}
+              resizeMode="cover"
+            />
+          ) : null}
+          {wallpaperUri ? (
+            <View
+              style={[
+                styles.wallpaperScrim,
+                { backgroundColor: ink, opacity: overlay, borderRadius: Math.max(0, radius - borderWidth) },
+              ]}
+            />
+          ) : null}
           <View
             style={[
               styles.weekRow,
@@ -304,6 +328,20 @@ const styles = StyleSheet.create({
   },
   frame: {
     overflow: 'hidden',
+  },
+  wallpaperImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  wallpaperScrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   weekRow: {
     flexDirection: 'row',

@@ -7,7 +7,7 @@
  */
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NeoButton } from '@/components/neo/neo-button';
@@ -144,16 +144,6 @@ export default function PlannerScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
-      {wallpaper ? (
-        <Image source={{ uri: wallpaper }} style={styles.fill} resizeMode="cover" />
-      ) : null}
-      {wallpaper ? (
-        <View
-          pointerEvents="none"
-          style={[styles.fill, { backgroundColor: ink, opacity: overlay }]}
-        />
-      ) : null}
-
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           style={styles.safe}
@@ -167,7 +157,13 @@ export default function PlannerScreen() {
                 <NeoText variant="label" color="#4A4A4A">
                   PLANNER
                 </NeoText>
-                <NeoText variant="title">{formatMonthYear(view.year, view.month)}</NeoText>
+                <NeoText
+                  variant="title"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={styles.monthTitle}>
+                  {formatMonthYear(view.year, view.month)}
+                </NeoText>
               </View>
 
               <View style={styles.navGroup}>
@@ -210,6 +206,8 @@ export default function PlannerScreen() {
               setSelected(iso);
               setSheetOpen(true);
             }}
+            wallpaperUri={wallpaper}
+            overlay={overlay}
           />
 
           <NeoText variant="caption" color="#3A3A3A" align="center">
@@ -250,13 +248,6 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
   },
-  fill: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
   content: {
     paddingHorizontal: 16,
     paddingTop: 8,
@@ -283,5 +274,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  monthTitle: {
+    flex: 1,
   },
 });

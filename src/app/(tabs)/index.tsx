@@ -19,6 +19,7 @@ import { DebtLedger } from '@/components/vault/debt-ledger';
 import { ExpenseComposer } from '@/components/vault/expense-composer';
 import { ExpenseList } from '@/components/vault/expense-list';
 import { MoneyHero } from '@/components/vault/money-hero';
+import { SpendingSummary } from '@/components/vault/spending-summary';
 import { DEFAULT_QUICK_CHIPS } from '@/constants/palettes';
 import { useFinance } from '@/context/store';
 import { useTheme } from '@/context/ui-theme';
@@ -74,6 +75,11 @@ export default function VaultScreen() {
           summary={summary}
           unpaidCount={unpaidCount}
           onEditBalance={() => setBalanceOpen(true)}
+        />
+
+        <SpendingSummary
+          expenses={state.expenses}
+          chips={state.quickChips}
         />
 
         <NeoSection

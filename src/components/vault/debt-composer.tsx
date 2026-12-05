@@ -1,18 +1,21 @@
 /**
- * Records a debt: who, how much, the exact day it is owed, and when to be
- * reminded.
+ * Records a debt: who, how much, the exact day it is owed, direction (I owe /
+ * owed to me), when to be reminded, and whether it repeats monthly.
  *
  * The due date uses the shared printed month picker (the same one the expense
  * sheet uses), and the reminder is a real local alarm — not a label. Turning it
  * off stores `reminderTime: null`, which cancels both scheduled triggers.
  */
 import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoInput } from '@/components/neo/neo-input';
 import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoReminder } from '@/components/neo/neo-reminder';
+import { NeoSegmented } from '@/components/neo/neo-segmented';
 import { NeoText } from '@/components/neo/neo-text';
+import { NeoToggle } from '@/components/neo/neo-toggle';
 import { DatePickerField, type DatePreset } from '@/components/vault/date-picker-field';
 import {
   addDaysISO,
@@ -21,7 +24,7 @@ import {
 } from '@/lib/date';
 import { describeAlertPlan } from '@/lib/notifications';
 import { MAX_NAME_LENGTH, parseAmountInput, parseDate, parseName } from '@/lib/validation';
-import type { ISODate } from '@/types';
+import type { DebtDirection, ISODate } from '@/types';
 
 export type DebtDraft = {
   person: string;
@@ -29,6 +32,10 @@ export type DebtDraft = {
   dueDate: ISODate;
   /** `null` = the user switched reminders off for this debt. */
   reminderTime: string | null;
+  /** 'owe' (default) subtracts from Safe to Spend; 'owed' is money coming to you. */
+  direction: DebtDirection;
+  /** When true, marking paid auto-creates next month's copy. */
+  repeatMonthly: boolean;
 };
 
 export type DebtComposerProps = {
@@ -44,6 +51,8 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
   const [dueDate, setDueDate] = useState<ISODate>(() => initialDate ?? todayISO());
   const [reminderOn, setReminderOn] = useState(true);
   const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
+  const [direction, setDirection] = useState<DebtDirection>('owe');
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [personError, setPersonError] = useState<string | undefined>(undefined);
   const [amountError, setAmountError] = useState<string | undefined>(undefined);
 
@@ -54,6 +63,8 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
     setDueDate(initialDate ?? todayISO());
     setReminderOn(true);
     setReminderTime(DEFAULT_REMINDER_TIME);
+    setDirection('owe');
+    setRepeatMonthly(false);
     setPersonError(undefined);
     setAmountError(undefined);
   }, [visible, initialDate]);
@@ -73,6 +84,8 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
       amount: parsedAmount.value,
       dueDate: parsedDate.value,
       reminderTime: reminderOn ? reminderTime : null,
+      direction,
+      repeatMonthly,
     });
   };
 
@@ -83,12 +96,14 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
     { label: '+1 MONTH', date: addDaysISO(today, 30) },
   ];
 
+  const isOwed = direction === 'owed';
+
   return (
     <NeoModal
       visible={visible}
       onClose={onClose}
       title="NEW DEBT"
-      subtitle="MONEY YOU OWE SOMEONE"
+      subtitle={isOwed ? 'MONEY SOMEONE OWES YOU' : 'MONEY YOU OWE SOMEONE'}
       footer={
         <>
           <NeoButton label="Save debt" onPress={submit} fullWidth size="lg" />
@@ -96,13 +111,13 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
         </>
       }>
       <NeoInput
-        label="WHO DO YOU OWE?"
+        label="WHO?"
         value={person}
         onChangeText={(next) => {
           setPerson(next);
           if (personError) setPersonError(undefined);
         }}
-        placeholder="Ate Mia, Globe, landlord…"
+        placeholder={isOwed ? "Your cousin, your landlord…" : "Ate Mia, Globe, landlord…"}
         autoCapitalize="words"
         maxLength={MAX_NAME_LENGTH}
         error={personError}
@@ -119,7 +134,17 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
         placeholder="0.00"
         keyboardType="decimal-pad"
         error={amountError}
-        helper="THIS IS RESERVED FROM SAFE TO SPEND UNTIL MARKED PAID."
+        helper={isOwed ? 'THEY WILL PAY YOU BACK.' : 'RESERVED FROM SAFE TO SPEND UNTIL PAID.'}
+      />
+
+      <NeoSegmented
+        label="DIRECTION"
+        value={direction}
+        options={[
+          { value: 'owe', label: 'I OWE' },
+          { value: 'owed', label: 'OWES ME' },
+        ]}
+        onChange={(value) => setDirection(value as DebtDirection)}
       />
 
       <DatePickerField
@@ -139,9 +164,40 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
         accessibilityLabel="Debt reminder"
       />
 
+      <View style={styles.toggleRow}>
+        <NeoText variant="caption" color="#4A4A4A" style={styles.toggleLabel}>
+          REPEAT MONTHLY
+        </NeoText>
+        <NeoToggle
+          value={repeatMonthly}
+          onChange={setRepeatMonthly}
+          labelOn="YES"
+          labelOff="NO"
+          accessibilityLabel="Repeat monthly"
+        />
+      </View>
+
       <NeoText variant="caption" color="#3A3A3A">
         ALERTS FIRE AT THE TIME ABOVE, THE DAY BEFORE AND ON THE DUE DATE.
       </NeoText>
     </NeoModal>
   );
 }
+
+const styles = StyleSheet.create({
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#111111',
+    borderWidth: 3,
+    borderRadius: 6,
+  },
+  toggleLabel: {
+    flex: 1,
+  },
+});

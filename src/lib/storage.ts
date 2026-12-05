@@ -21,6 +21,7 @@ import { isValidClock, isValidISODate, todayISO } from '@/lib/date';
 import { clamp } from '@/lib/validation';
 import type {
   Debt,
+  DebtDirection,
   Expense,
   ISODate,
   PersistedState,
@@ -62,6 +63,14 @@ function asBoolean(value: unknown, fallback: boolean): boolean {
 
 function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Validates a debt direction, defaulting to 'owe' for legacy records.
+ */
+function asDirection(value: unknown): DebtDirection {
+  const text = asString(value);
+  return text === 'owed' ? 'owed' : 'owe';
 }
 
 function asISODate(value: unknown): ISODate {
@@ -143,14 +152,18 @@ export function normalizeDebt(value: unknown, index: number): Debt | null {
 
   const note = asString(record.note).trim();
   const reminderTime = asReminderTime(record.reminderTime);
+  const direction = asDirection(record.direction);
+  const repeatMonthly = asBoolean(record.repeatMonthly, false);
   return {
     id: asId(record.id, 'debt', index),
     person,
     amount,
     dueDate: asISODate(record.dueDate),
     paid: asBoolean(record.paid, false),
+    direction,
     createdAt: asNumber(record.createdAt, Date.now()),
     ...(reminderTime !== undefined ? { reminderTime } : {}),
+    ...(repeatMonthly ? { repeatMonthly } : {}),
     notifications: asNotifications(record.notifications),
     ...(note ? { note } : {}),
   };
@@ -169,6 +182,7 @@ export function normalizeTask(value: unknown, index: number): Task | null {
     createdAt: asNumber(record.createdAt, Date.now()),
     reminderTime: asReminderTime(record.reminderTime) ?? null,
     notificationId: asNotificationId(record.notificationId),
+    ...(asBoolean(record.repeatMonthly, false) ? { repeatMonthly: true } : {}),
   };
 }
 

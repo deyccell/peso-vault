@@ -35,8 +35,10 @@ import {
   scheduleTaskNotification,
 } from '@/lib/notifications';
 import { clearState, createInitialState, loadState, saveState } from '@/lib/storage';
+import { addMonths, parseISODate } from '@/lib/date';
 import type {
   Debt,
+  DebtDirection,
   Expense,
   ISODate,
   MoneySummary,
@@ -61,6 +63,10 @@ export type AddDebtInput = {
   note?: string;
   /** `null` = alarms switched off for this debt. */
   reminderTime?: string | null;
+  /** 'owe' (default) subtracts from Safe to Spend; 'owed' is money coming to you. */
+  direction?: DebtDirection;
+  /** When true, marking paid auto-creates next month's copy. */
+  repeatMonthly?: boolean;
 };
 
 export type AddTaskInput = {
@@ -68,6 +74,8 @@ export type AddTaskInput = {
   date: ISODate;
   /** `null` = no reminder. */
   reminderTime?: string | null;
+  /** When true, checking done auto-creates next month's copy. */
+  repeatMonthly?: boolean;
 };
 
 export type AddChipInput = {
@@ -106,8 +114,12 @@ export function computeSummary(state: PersistedState): MoneySummary {
   const spent = roundPeso(
     state.expenses.reduce((total, expense) => total + expense.amount, 0),
   );
+  // Only 'owe' debts reduce Safe to Spend. 'owed' debts are money coming to you.
   const unpaidDebt = roundPeso(
-    state.debts.reduce((total, debt) => (debt.paid ? total : total + debt.amount), 0),
+    state.debts.reduce(
+      (total, debt) => (debt.paid || debt.direction === 'owed' ? total : total + debt.amount),
+      0,
+    ),
   );
   const paidDebt = roundPeso(
     state.debts.reduce((total, debt) => (debt.paid ? total + debt.amount : total), 0),
@@ -335,15 +347,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'deleteExpense', id });
       },
 
-      addDebt: async ({ person, amount, dueDate, note, reminderTime }) => {
+      addDebt: async ({ person, amount, dueDate, note, reminderTime, direction, repeatMonthly }) => {
         const debt: Debt = {
           id: createId('debt'),
           person,
           amount: roundPeso(amount),
           dueDate,
           paid: false,
+          direction: direction ?? 'owe',
           createdAt: Date.now(),
           reminderTime: reminderTime ?? null,
+          ...(repeatMonthly ? { repeatMonthly: true } : {}),
           notifications: { reminderId: null, dueDayId: null },
           ...(note ? { note } : {}),
         };
@@ -370,6 +384,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (paid) {
           await cancelDebtNotifications(debt.notifications);
           applyNotifications(id, { reminderId: null, dueDayId: null });
+
+          // If it's a recurring debt, spawn next month's copy on the same day.
+          if (debt.repeatMonthly) {
+            const base = parseISODate(debt.dueDate) ?? new Date();
+            const next = addMonths(base.getFullYear(), base.getMonth(), 1);
+            const lastDay = new Date(next.year, next.month + 1, 0).getDate();
+            const clampedDay = Math.min(Number(debt.dueDate.slice(8, 10)), lastDay);
+            const nextDueDate = `${next.year}-${String(next.month + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+
+            const nextDebt: Debt = {
+              ...debt,
+              id: createId('debt'),
+              dueDate: nextDueDate,
+              paid: false,
+              createdAt: Date.now(),
+              notifications: { reminderId: null, dueDayId: null },
+            };
+            dispatch({ type: 'addDebt', debt: nextDebt });
+
+            const settings = read().settings;
+            if (settings.notificationsEnabled && debt.reminderTime) {
+              const granted = await requestNotificationPermission();
+              if (granted) {
+                const notifications = await scheduleDebtNotifications(nextDebt);
+                applyNotifications(nextDebt.id, notifications);
+              }
+            }
+          }
           return;
         }
 
@@ -384,7 +426,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'deleteDebt', id });
       },
 
-      addTask: async ({ title, date, reminderTime }) => {
+      addTask: async ({ title, date, reminderTime, repeatMonthly }) => {
         const task: Task = {
           id: createId('task'),
           title,
@@ -393,6 +435,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           createdAt: Date.now(),
           reminderTime: reminderTime ?? null,
           notificationId: null,
+          ...(repeatMonthly ? { repeatMonthly: true } : {}),
         };
         dispatch({ type: 'addTask', task });
 
@@ -419,6 +462,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (done) {
           await cancelTaskNotification(task.notificationId);
           dispatch({ type: 'setTaskNotification', id, notificationId: null });
+
+          // If it's a recurring task, spawn next month's copy on the same day.
+          if (task.repeatMonthly) {
+            const base = parseISODate(task.date) ?? new Date();
+            const next = addMonths(base.getFullYear(), base.getMonth(), 1);
+            const lastDay = new Date(next.year, next.month + 1, 0).getDate();
+            const clampedDay = Math.min(Number(task.date.slice(8, 10)), lastDay);
+            const nextDate = `${next.year}-${String(next.month + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+
+            const nextTask: Task = {
+              ...task,
+              id: createId('task'),
+              date: nextDate,
+              done: false,
+              createdAt: Date.now(),
+              notificationId: null,
+            };
+            dispatch({ type: 'addTask', task: nextTask });
+
+            const settings = read().settings;
+            if (settings.notificationsEnabled && task.reminderTime) {
+              const granted = await requestNotificationPermission();
+              if (granted) {
+                const notificationId = await scheduleTaskNotification(nextTask);
+                if (notificationId) {
+                  dispatch({
+                    type: 'setTaskNotification',
+                    id: nextTask.id,
+                    notificationId,
+                  });
+                }
+              }
+            }
+          }
           return;
         }
 

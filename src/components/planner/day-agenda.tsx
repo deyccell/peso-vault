@@ -11,7 +11,9 @@ import { NeoButton } from '@/components/neo/neo-button';
 import { NeoCard } from '@/components/neo/neo-card';
 import { NeoInput } from '@/components/neo/neo-input';
 import { NeoReminder } from '@/components/neo/neo-reminder';
+import { NeoSegmented } from '@/components/neo/neo-segmented';
 import { NeoText } from '@/components/neo/neo-text';
+import { NeoToggle } from '@/components/neo/neo-toggle';
 import { useTheme } from '@/context/ui-theme';
 import {
   DEFAULT_REMINDER_TIME,
@@ -31,7 +33,7 @@ export type DayAgendaProps = {
   debts: Debt[];
   /** The planner's day sheet already prints the date in its header. */
   showHeading?: boolean;
-  onAddTask: (title: string, reminderTime: string | null) => void;
+  onAddTask: (title: string, reminderTime: string | null, repeatMonthly: boolean) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 };
@@ -50,6 +52,7 @@ export function DayAgenda({
   const [error, setError] = useState<string | undefined>(undefined);
   const [reminderOn, setReminderOn] = useState(false);
   const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
 
   const add = () => {
     const parsed = parseTaskTitle(title);
@@ -57,9 +60,10 @@ export function DayAgenda({
       setError(parsed.error);
       return;
     }
-    onAddTask(parsed.value, reminderOn ? reminderTime : null);
+    onAddTask(parsed.value, reminderOn ? reminderTime : null, repeatMonthly);
     setTitle('');
     setError(undefined);
+    setRepeatMonthly(false);
   };
 
   const remaining = tasks.filter((task) => !task.done).length;
@@ -112,6 +116,17 @@ export function DayAgenda({
           <NeoText variant="title" color={palette.highlightInk}>
             {formatPeso(debt.amount)}
           </NeoText>
+          {debt.direction === 'owed' ? (
+            <View
+              style={[
+                styles.owedBadge,
+                { borderColor: ink, backgroundColor: palette.alt },
+              ]}>
+              <NeoText variant="caption" color={palette.altInk}>
+                OWES YOU
+              </NeoText>
+            </View>
+          ) : null}
           <NeoText variant="caption" color={palette.highlightInk}>
             ALREADY RESERVED — SAFE TO SPEND EXCLUDES THIS.
           </NeoText>
@@ -236,6 +251,23 @@ export function DayAgenda({
           accessibilityLabel="Task reminder"
         />
 
+        <View
+          style={[
+            styles.toggleRow,
+            { backgroundColor: palette.inset, borderColor: ink },
+          ]}>
+          <NeoText variant="caption" color="#4A4A4A" style={styles.toggleLabel}>
+            REPEAT MONTHLY
+          </NeoText>
+          <NeoToggle
+            value={repeatMonthly}
+            onChange={setRepeatMonthly}
+            labelOn="YES"
+            labelOff="NO"
+            accessibilityLabel="Repeat monthly"
+          />
+        </View>
+
         <NeoButton
           label="Add task"
           onPress={add}
@@ -316,6 +348,27 @@ const styles = StyleSheet.create({
   taskDone: {
     textDecorationLine: 'line-through',
     opacity: 0.55,
+  },
+  owedBadge: {
+    marginTop: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderWidth: 1.5,
+    borderRadius: 3,
+    alignSelf: 'flex-start',
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 3,
+    borderRadius: 6,
+  },
+  toggleLabel: {
+    flex: 1,
   },
   trash: {
     width: 28,

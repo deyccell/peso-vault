@@ -23,7 +23,7 @@ import {
 import { formatPeso } from '@/lib/format';
 import type { Debt, ISODate, Task } from '@/types';
 
-export const DEBT_CHANNEL_ID = 'debt-alerts';
+export const REMINDER_CHANNEL_ID = 'reminder-alerts';
 export const ALERT_HOUR = 8;
 export const ALERT_MINUTE = 0;
 
@@ -66,9 +66,9 @@ Notifications.setNotificationHandler({
 export async function configureNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
-    await Notifications.setNotificationChannelAsync(DEBT_CHANNEL_ID, {
+    await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
       name: 'Reminders',
-      description: 'Debt due dates and task reminders you scheduled.',
+      description: 'Local alerts for scheduled debts and to-do tasks.',
       importance: Notifications.AndroidImportance.MAX,
       sound: 'default',
       vibrationPattern: [0, 250, 250, 250],
@@ -185,7 +185,7 @@ async function scheduleDebtAlert(
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date,
-        channelId: DEBT_CHANNEL_ID,
+        channelId: REMINDER_CHANNEL_ID,
       },
     });
   } catch (error) {
@@ -280,7 +280,7 @@ export async function scheduleTaskNotification(task: Task): Promise<string | nul
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date,
-        channelId: DEBT_CHANNEL_ID,
+        channelId: REMINDER_CHANNEL_ID,
       },
     });
   } catch (error) {

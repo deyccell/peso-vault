@@ -23,9 +23,11 @@ export type Expense = {
   chipId?: string;
 };
 
+export type DebtDirection = 'owe' | 'owed';
+
 export type Debt = {
   id: string;
-  /** Who you owe money to. */
+  /** Who you owe money to, or who owes you money. */
   person: string;
   amount: Peso;
   dueDate: ISODate;
@@ -33,11 +35,18 @@ export type Debt = {
   createdAt: number;
   note?: string;
   /**
+   * 'owe' = you owe them (subtracted from Safe to Spend). 'owed' = they owe you.
+   * Defaults to 'owe' for legacy records.
+   */
+  direction: DebtDirection;
+  /**
    * Local `HH:MM` time for the day-before and due-day alerts.
    * `null` = alarms switched off for this debt; `undefined` = legacy record,
    * which keeps the 8:00 AM default.
    */
   reminderTime?: string | null;
+  /** When true, marking this paid auto-creates next month's copy. */
+  repeatMonthly?: boolean;
   /**
    * Native notification identifiers returned by `expo-notifications`.
    * Persisted so we can cancel them the moment a debt is marked paid or deleted.
@@ -58,6 +67,8 @@ export type Task = {
   reminderTime?: string | null;
   /** Native notification id, persisted so it can be cancelled precisely. */
   notificationId?: string | null;
+  /** When true, checking this done auto-creates next month's copy. */
+  repeatMonthly?: boolean;
 };
 
 export type QuickChip = {
