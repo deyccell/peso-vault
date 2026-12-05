@@ -52,116 +52,120 @@ export function PalettePicker({
   const isCustom = activeId === 'custom';
 
   return (
-    <View style={styles.grid}>
-      {PALETTE_LIST.map((palette) => {
-        const active = palette.id === activeId;
+    <View style={styles.container}>
+      {/* 2-column grid of palette cards — CUSTOM card stays compact here */}
+      <View style={styles.grid}>
+        {PALETTE_LIST.map((palette) => {
+          const active = palette.id === activeId;
 
-        return (
-          <Pressable
-            key={palette.id}
-            onPress={() => onSelect(palette.id)}
-            accessibilityRole="radio"
-            accessibilityLabel={`${palette.name} palette`}
-            accessibilityState={{ selected: active }}
-            style={({ pressed }) => [
-              styles.card,
-              {
-                backgroundColor: palette.surface,
-                borderColor: ink,
-                borderWidth,
-                borderRadius: radius,
-              },
-              hardShadow(3),
-              pressed
-                ? {
-                    transform: [{ translateX: 3 }, { translateY: 3 }],
-                    shadowOpacity: 0,
-                  }
-                : null,
-            ]}>
-            <View style={styles.swatches}>
-              {palette.swatch.map((color) => (
-                <View
-                  key={color}
-                  style={[styles.swatch, { backgroundColor: color, borderColor: ink }]}
-                />
-              ))}
-            </View>
-
-            <NeoText variant="heading" color={ink} numberOfLines={1}>
-              {palette.name}
-            </NeoText>
-            <NeoText variant="caption" color="#3A3A3A" numberOfLines={1}>
-              {palette.tagline}
-            </NeoText>
-
-            <View
-              style={[
-                styles.check,
+          return (
+            <Pressable
+              key={palette.id}
+              onPress={() => onSelect(palette.id)}
+              accessibilityRole="radio"
+              accessibilityLabel={`${palette.name} palette`}
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => [
+                styles.card,
                 {
+                  backgroundColor: palette.surface,
                   borderColor: ink,
-                  backgroundColor: active ? palette.accent : palette.bg,
+                  borderWidth,
+                  borderRadius: radius,
                 },
+                hardShadow(3),
+                pressed
+                  ? {
+                      transform: [{ translateX: 3 }, { translateY: 3 }],
+                      shadowOpacity: 0,
+                    }
+                  : null,
               ]}>
-              {active ? (
-                <Check size={12} color={palette.accentInk} strokeWidth={4} />
-              ) : null}
-            </View>
-          </Pressable>
-        );
-      })}
+              <View style={styles.swatches}>
+                {palette.swatch.map((color) => (
+                  <View
+                    key={color}
+                    style={[styles.swatch, { backgroundColor: color, borderColor: ink }]}
+                  />
+                ))}
+              </View>
 
-      {/* CUSTOM builder card */}
-      <Pressable
-        onPress={() => onSelect('custom')}
-        accessibilityRole="radio"
-        accessibilityLabel="Custom palette"
-        accessibilityState={{ selected: isCustom }}
-        style={({ pressed }) => [
-          styles.card,
-          {
-            backgroundColor: editingCustom.bg,
-            borderColor: ink,
-            borderWidth,
-            borderRadius: radius,
-          },
-          hardShadow(3),
-          pressed
-            ? {
-                transform: [{ translateX: 3 }, { translateY: 3 }],
-                shadowOpacity: 0,
-              }
-            : null,
-        ]}>
-        <View style={styles.swatches}>
-          <View style={[styles.swatch, { backgroundColor: editingCustom.bg, borderColor: ink }]} />
-          <View style={[styles.swatch, { backgroundColor: editingCustom.primary, borderColor: ink }]} />
-          <View style={[styles.swatch, { backgroundColor: editingCustom.alt, borderColor: ink }]} />
-        </View>
+              <NeoText variant="heading" color={ink} numberOfLines={1}>
+                {palette.name}
+              </NeoText>
+              <NeoText variant="caption" color="#3A3A3A" numberOfLines={1}>
+                {palette.tagline}
+              </NeoText>
 
-        <NeoText variant="heading" color={ink} numberOfLines={1}>
-          CUSTOM
-        </NeoText>
-        <NeoText variant="caption" color="#3A3A3A" numberOfLines={1}>
-          MIX YOUR OWN
-        </NeoText>
+              <View
+                style={[
+                  styles.check,
+                  {
+                    borderColor: ink,
+                    backgroundColor: active ? palette.accent : palette.bg,
+                  },
+                ]}>
+                {active ? (
+                  <Check size={12} color={palette.accentInk} strokeWidth={4} />
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
 
-        <View
-          style={[
-            styles.check,
+        {/* CUSTOM builder card — same compact height as preset cards */}
+        <Pressable
+          onPress={() => onSelect('custom')}
+          accessibilityRole="radio"
+          accessibilityLabel="Custom palette"
+          accessibilityState={{ selected: isCustom }}
+          style={({ pressed }) => [
+            styles.card,
             {
+              backgroundColor: editingCustom.bg,
               borderColor: ink,
-              backgroundColor: isCustom ? editingCustom.primary : editingCustom.bg,
+              borderWidth,
+              borderRadius: radius,
             },
+            hardShadow(3),
+            pressed
+              ? {
+                  transform: [{ translateX: 3 }, { translateY: 3 }],
+                  shadowOpacity: 0,
+                }
+              : null,
           ]}>
-          {isCustom ? (
-            <Check size={12} color={ink} strokeWidth={4} />
-          ) : null}
-        </View>
-      </Pressable>
+          <View style={styles.swatches}>
+            <View style={[styles.swatch, { backgroundColor: editingCustom.bg, borderColor: ink }]} />
+            <View style={[styles.swatch, { backgroundColor: editingCustom.primary, borderColor: ink }]} />
+            <View style={[styles.swatch, { backgroundColor: editingCustom.alt, borderColor: ink }]} />
+          </View>
 
-      {isCustom ? (
-        <View style={styles.customRows}>
+          <NeoText variant="heading" color={ink} numberOfLines={1}>
+            CUSTOM
+          </NeoText>
+          <NeoText variant="caption" color="#3A3A3A" numberOfLines={1}>
+            MIX YOUR OWN
+          </NeoText>
+
+          <View
+            style={[
+              styles.check,
+              {
+                borderColor: ink,
+                backgroundColor: isCustom ? editingCustom.primary : editingCustom.bg,
+              },
+            ]}>
+            {isCustom ? (
+              <Check size={12} color={ink} strokeWidth={4} />
+            ) : null}
+          </View>
+        </Pressable>
+      </View>
+
+      {/* Custom color controls — full-width section below the grid */}
+      {isCustom && (
+        <View style={styles.customControls}>
           {[
             { field: 'bg' as CustomColorField, label: 'BACKGROUND COLOR', value: editingCustom.bg },
             { field: 'primary' as CustomColorField, label: 'PRIMARY CARD COLOR', value: editingCustom.primary },
@@ -196,12 +200,15 @@ export function PalettePicker({
             </View>
           ))}
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  container: {
+    gap: 10,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -213,6 +220,7 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 3,
     minHeight: 108,
+    maxHeight: 108,
   },
   swatches: {
     flexDirection: 'row',
@@ -234,9 +242,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  customRows: {
+  customControls: {
+    width: '100%',
     gap: 8,
-    marginTop: 8,
   },
   customRow: {
     flexDirection: 'row',
@@ -248,7 +256,6 @@ const styles = StyleSheet.create({
   },
   customSwatches: {
     flexDirection: 'row',
-    flex: 1,
     flexWrap: 'wrap',
     gap: 6,
   },
