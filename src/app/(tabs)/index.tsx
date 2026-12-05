@@ -5,7 +5,7 @@
  */
 import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoChip } from '@/components/neo/neo-chip';
@@ -21,14 +21,14 @@ import { ExpenseList } from '@/components/vault/expense-list';
 import { MoneyHero } from '@/components/vault/money-hero';
 import { DEFAULT_QUICK_CHIPS } from '@/constants/palettes';
 import { useFinance } from '@/context/store';
-import { hardShadow, useTheme } from '@/context/ui-theme';
+import { useTheme } from '@/context/ui-theme';
 import { formatFullDate, todayISO } from '@/lib/date';
 import { pluralize } from '@/lib/format';
 import type { QuickChip } from '@/types';
 
 export default function VaultScreen() {
   const { state, summary, actions } = useFinance();
-  const { palette, borderWidth, radius, ink } = useTheme();
+  const { palette } = useTheme();
 
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -105,29 +105,6 @@ export default function VaultScreen() {
                   accessibilityHint="Opens a new expense with this chip filled in"
                 />
               ))}
-              <Pressable
-                onPress={() => setChipsOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Add or edit chips"
-                style={({ pressed }) => [
-                  styles.addChip,
-                  {
-                    borderColor: ink,
-                    borderWidth,
-                    borderRadius: radius,
-                    backgroundColor: palette.inset,
-                    ...hardShadow(2),
-                  },
-                  pressed
-                    ? {
-                        transform: [{ translateX: 2 }, { translateY: 2 }],
-                        shadowOpacity: 0,
-                      }
-                    : null,
-                ]}>
-                <Plus size={14} color={ink} strokeWidth={3} />
-                <NeoText variant="label">EDIT</NeoText>
-              </Pressable>
             </ScrollView>
           )}
         </NeoSection>
@@ -150,7 +127,6 @@ export default function VaultScreen() {
           <ExpenseList
             expenses={state.expenses}
             chips={state.quickChips}
-            onAdd={() => openExpense()}
             onDelete={actions.deleteExpense}
           />
         </NeoSection>
@@ -229,12 +205,5 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     gap: 8,
     paddingRight: 8,
-  },
-  addChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    minHeight: 44,
   },
 });

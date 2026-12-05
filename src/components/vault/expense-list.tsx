@@ -56,11 +56,10 @@ function dayHeading(iso: ISODate): string {
 export type ExpenseListProps = {
   expenses: Expense[];
   chips?: QuickChip[];
-  onAdd: () => void;
   onDelete: (id: string) => void;
 };
 
-export function ExpenseList({ expenses, chips = [], onAdd, onDelete }: ExpenseListProps) {
+export function ExpenseList({ expenses, chips = [], onDelete }: ExpenseListProps) {
   const { palette, radius, borderWidth, ink } = useTheme();
   const [pending, setPending] = useState<Expense | null>(null);
 
@@ -76,7 +75,6 @@ export function ExpenseList({ expenses, chips = [], onAdd, onDelete }: ExpenseLi
       <NeoEmpty
         title="NOTHING SPENT YET"
         message="Log your first expense and Money Left updates instantly."
-        action={<NeoButton label="Add expense" onPress={onAdd} fullWidth size="md" />}
       />
     );
   }
