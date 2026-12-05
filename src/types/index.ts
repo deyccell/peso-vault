@@ -54,6 +54,8 @@ export type Debt = {
   notifications: {
     reminderId: string | null;
     dueDayId: string | null;
+    /** 5-minute follow-up ping after the due-day alert. */
+    dueDayFollowUpId: string | null;
   };
 };
 
@@ -78,7 +80,16 @@ export type QuickChip = {
   amount: Peso | null;
 };
 
-export type PaletteId = 'retro-cream' | 'cyber-pop' | 'mint-acid' | 'warm-peach';
+export type PaletteId =
+  | 'retro-cream'
+  | 'cyber-pop'
+  | 'mint-acid'
+  | 'warm-peach'
+  | 'lavender-pop'
+  | 'matcha-latte'
+  | 'bubblegum-pop'
+  | 'paper-ink'
+  | 'custom';
 
 /** Hard shadow depth in px. Neo-brutalism uses hard offsets, never blur. */
 export type ShadowToken = 2 | 4 | 6;
@@ -97,6 +108,12 @@ export type Settings = {
   hapticsEnabled: boolean;
   /** Master switch for the 24h-before and due-day alarms. */
   notificationsEnabled: boolean;
+  /** User-defined colors when paletteId === 'custom'. */
+  customColors?: {
+    bg: string;
+    primary: string;
+    alt: string;
+  };
 };
 
 export type PersistedState = {

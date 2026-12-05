@@ -19,7 +19,7 @@ type TabMeta = {
 };
 
 const META: Record<string, TabMeta> = {
-  index: { label: 'VAULT', Icon: Wallet },
+  index: { label: 'KATCHING', Icon: Wallet },
   planner: { label: 'PLANNER', Icon: CalendarDays },
   studio: { label: 'STUDIO', Icon: SlidersHorizontal },
 };

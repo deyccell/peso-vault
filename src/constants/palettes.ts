@@ -19,7 +19,7 @@ export const BORDER_WIDTH = 3;
 /** Bumped only when `PersistedState` shape changes. */
 export const STATE_VERSION = 1;
 
-export const PALETTES: Record<PaletteId, Palette> = {
+export const PALETTES: Record<Exclude<PaletteId, 'custom'>, Palette> = {
   'retro-cream': {
     id: 'retro-cream',
     name: 'Retro Cream',
@@ -92,6 +92,78 @@ export const PALETTES: Record<PaletteId, Palette> = {
     danger: '#D62828',
     swatch: ['#FF6B4A', '#FFB703', '#FFD84D'],
   },
+  'lavender-pop': {
+    id: 'lavender-pop',
+    name: 'Lavender Pop',
+    tagline: 'Soft lilac dreams',
+    bg: '#F3E8FF',
+    surface: '#FAF5FF',
+    inset: '#E9D5FF',
+    ink: INK,
+    accent: '#C084FC',
+    accentInk: INK,
+    alt: '#BEF264',
+    altInk: INK,
+    highlight: '#F472B6',
+    highlightInk: INK,
+    success: '#22C55E',
+    danger: '#EF4444',
+    swatch: ['#C084FC', '#BEF264', '#F472B6'],
+  },
+  'matcha-latte': {
+    id: 'matcha-latte',
+    name: 'Matcha Latte',
+    tagline: 'Warm oat calm',
+    bg: '#F5F5DC',
+    surface: '#FAFAF0',
+    inset: '#EFEBD8',
+    ink: INK,
+    accent: '#84A98C',
+    accentInk: INK,
+    alt: '#E07A5F',
+    altInk: '#FFFFFF',
+    highlight: '#F4A261',
+    highlightInk: INK,
+    success: '#2A9D8F',
+    danger: '#E76F51',
+    swatch: ['#84A98C', '#E07A5F', '#F4A261'],
+  },
+  'bubblegum-pop': {
+    id: 'bubblegum-pop',
+    name: 'Bubblegum Pop',
+    tagline: 'Pastel pink rush',
+    bg: '#FFE5EC',
+    surface: '#FFF0F5',
+    inset: '#FFE4E9',
+    ink: INK,
+    accent: '#FF70A6',
+    accentInk: '#FFFFFF',
+    alt: '#70D6FF',
+    altInk: INK,
+    highlight: '#FF9FF3',
+    highlightInk: INK,
+    success: '#54A0FF',
+    danger: '#FF6B6B',
+    swatch: ['#FF70A6', '#70D6FF', '#FF9FF3'],
+  },
+  'paper-ink': {
+    id: 'paper-ink',
+    name: 'Paper Ink',
+    tagline: 'Crisp off-white',
+    bg: '#F4F4F0',
+    surface: '#FFFFFF',
+    inset: '#EAEAE2',
+    ink: INK,
+    accent: '#FFD60A',
+    accentInk: INK,
+    alt: '#3A86FF',
+    altInk: '#FFFFFF',
+    highlight: '#FFBE0B',
+    highlightInk: INK,
+    success: '#06D6A0',
+    danger: '#EF233C',
+    swatch: ['#FFD60A', '#3A86FF', '#FFBE0B'],
+  },
 };
 
 export const PALETTE_IDS: PaletteId[] = [
@@ -99,16 +171,93 @@ export const PALETTE_IDS: PaletteId[] = [
   'cyber-pop',
   'mint-acid',
   'warm-peach',
+  'lavender-pop',
+  'matcha-latte',
+  'bubblegum-pop',
+  'paper-ink',
+  'custom',
 ];
 
-export const PALETTE_LIST: Palette[] = PALETTE_IDS.map((id) => PALETTES[id]);
+export const BUILTIN_PALETTE_IDS: (Exclude<PaletteId, 'custom'>)[] = [
+  'retro-cream',
+  'cyber-pop',
+  'mint-acid',
+  'warm-peach',
+  'lavender-pop',
+  'matcha-latte',
+  'bubblegum-pop',
+  'paper-ink',
+];
+
+export const PALETTE_LIST: Palette[] = BUILTIN_PALETTE_IDS.map((id) => PALETTES[id]);
 
 /** Never throws on a stale/unknown id coming from old storage. */
 export function getPalette(id: PaletteId | string | undefined | null): Palette {
   if (id && id in PALETTES) {
-    return PALETTES[id as PaletteId];
+    return PALETTES[id as Exclude<PaletteId, 'custom'>];
   }
   return PALETTES['retro-cream'];
+}
+
+/** Builds a full Palette from the user's 3 custom color picks. */
+export function buildCustomPalette(colors: { bg: string; primary: string; alt: string }): Palette {
+  const { bg, primary, alt } = colors;
+  return {
+    id: 'custom',
+    name: 'CUSTOM',
+    tagline: 'Your own mix',
+    bg,
+    surface: '#FFFFFF',
+    inset: blendHex(bg, '#FFFFFF', 0.85),
+    ink: INK,
+    accent: primary,
+    accentInk: contrastColor(primary) === 'dark' ? '#FFFFFF' : INK,
+    alt,
+    altInk: contrastColor(alt) === 'dark' ? '#FFFFFF' : INK,
+    highlight: shiftHue(primary, 30),
+    highlightInk: INK,
+    success: '#22C55E',
+    danger: '#EF4444',
+    swatch: [primary, alt, shiftHue(primary, 30)],
+  };
+}
+
+/** Blends two hex colors by a factor (0 = color1, 1 = color2). */
+function blendHex(c1: string, c2: string, f: number): string {
+  const h1 = c1.replace('#', '');
+  const h2 = c2.replace('#', '');
+  const r1 = parseInt(h1.substring(0, 2), 16);
+  const g1 = parseInt(h1.substring(2, 4), 16);
+  const b1 = parseInt(h1.substring(4, 6), 16);
+  const r2 = parseInt(h2.substring(0, 2), 16);
+  const g2 = parseInt(h2.substring(2, 4), 16);
+  const b2 = parseInt(h2.substring(4, 6), 16);
+  const r = Math.round(r1 + (r2 - r1) * f);
+  const g = Math.round(g1 + (g2 - g1) * f);
+  const b = Math.round(b1 + (b2 - b1) * f);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+/** Returns 'dark' or 'light' based on perceived brightness. */
+function contrastColor(hex: string): 'dark' | 'light' {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.5 ? 'dark' : 'light';
+}
+
+/** Simple hue shift approximation: rotates RGB channels. */
+function shiftHue(hex: string, degrees: number): string {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  const steps = Math.round(degrees / 30);
+  const channels = [r, g, b];
+  const rotated = [...channels.slice(steps % 3), ...channels.slice(0, steps % 3)];
+  return `#${rotated.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
 export type RadiusOption = {

@@ -1,19 +1,21 @@
 {
   "expo": {
-    "name": "Peso Vault",
+    "name": "Katching",
     "slug": "engkkk",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "pesovault",
+    "scheme": "katching",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "supportsTablet": false,
       "bundleIdentifier": "com.engkkk.pesovault",
       "infoPlist": {
         "UIUserInterfaceStyle": "Light",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["remote-notification"],
+        "UISupportedBackgroundTasks": ["com.apple.pushkit.voip"]
       }
     },
     "android": {
@@ -39,7 +41,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#111111",
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/icon.png",
           "imageWidth": 76
         }
       ],
@@ -53,7 +55,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Peso Vault needs access to your photos so you can set a wallpaper for your planner.",
+          "photosPermission": "Katching needs access to your photos so you can set a wallpaper for your planner.",
           "cameraPermission": false,
           "microphonePermission": false
         }

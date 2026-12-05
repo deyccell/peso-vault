@@ -61,7 +61,7 @@ export default function VaultScreen() {
       <NeoPage>
         <View style={styles.titleRow}>
           <View style={styles.flex}>
-            <NeoText variant="display">VAULT</NeoText>
+            <NeoText variant="display">KATCHING</NeoText>
             <NeoText variant="caption" color="#4A4A4A" style={styles.dateLine}>
               {formatFullDate(todayISO())}
             </NeoText>

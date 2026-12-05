@@ -1,10 +1,15 @@
 /**
  * Local-only alarms — no push server, works offline.
  *
- * Debts get two DATE triggers on their due date (the day before and the day
- * itself) at the time the user picked. Tasks get one trigger on their own date
- * at their chosen time. Every scheduled identifier is returned so the store can
- * persist it and cancel precisely when an item is settled or deleted.
+ * Debts get up to three DATE triggers:
+ *   • 24 hours before the due date  → "DEBT DUE TOMORROW"
+ *   • on the due date at the user's time → "DEBT DUE TODAY"
+ *   • 5 minutes after the due-day alert → follow-up ping
+ * Tasks get one trigger on their own date at their chosen time.
+ * Every scheduled identifier is returned so the store can persist it and cancel precisely.
+ *
+ * All alerts use iOS interruptionLevel 'timeSensitive' so they break through
+ * Focus / Do Not Disturb and stay pinned on the lock screen.
  *
  * Triggers in the past are skipped (iOS would fire them immediately).
  */
@@ -27,20 +32,28 @@ export const REMINDER_CHANNEL_ID = 'reminder-alerts';
 export const ALERT_HOUR = 8;
 export const ALERT_MINUTE = 0;
 
+/** Minutes between the due-day alert and its follow-up ping. */
+export const DUE_DAY_FOLLOW_UP_MINUTES = 5;
+
 /**
- * iOS keeps at most 64 pending local notifications per app. Debts need two
- * alerts each, so we cap them at 24 (48 alerts) and tasks at 12 — 60 total,
- * leaving headroom for the system.
+ * iOS keeps at most 64 pending local notifications per app. Debts now need up
+ * to three alerts each, so we cap at 16 debts (48 alerts) plus 12 tasks
+ * (12 alerts) = 60 total, leaving headroom for the system.
  */
-export const MAX_ALERTED_DEBTS = 24;
+export const MAX_ALERTED_DEBTS = 16;
 export const MAX_ALERTED_TASKS = 12;
 
 /** Notification `data.kind` markers, used to find ours during reconciliation. */
 export const KIND_REMINDER = 'debt-reminder';
 export const KIND_DUE = 'debt-due';
+export const KIND_DUE_FOLLOW_UP = 'debt-due-follow-up';
 export const KIND_TASK = 'task-reminder';
 
-export type NotificationKind = typeof KIND_REMINDER | typeof KIND_DUE | typeof KIND_TASK;
+export type NotificationKind =
+  | typeof KIND_REMINDER
+  | typeof KIND_DUE
+  | typeof KIND_DUE_FOLLOW_UP
+  | typeof KIND_TASK;
 
 export type DebtNotificationUpdate = {
   id: string;
@@ -52,7 +65,10 @@ export type TaskNotificationUpdate = {
   notificationId: string | null;
 };
 
-/** Show the banner while the app is foregrounded instead of silently dropping it. */
+/** iOS content options that make every alert time-sensitive. */
+const IOS_TIME_SENSITIVE = {
+  interruptionLevel: 'timeSensitive' as const,
+} as const;
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -78,6 +94,16 @@ export async function configureNotificationChannel(): Promise<void> {
   }
 }
 
+/** Show the banner while the app is foregrounded instead of silently dropping it. */
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
 function isAuthorized(status: Notifications.NotificationPermissionsStatus): boolean {
   if (status.granted) return true;
   const iosStatus = status.ios?.status;
@@ -99,7 +125,7 @@ export async function hasNotificationPermission(): Promise<boolean> {
   }
 }
 
-/** Shows the system prompt once. Returns the final answer. */
+/** Shows the system prompt once. Requests time-sensitive + critical alerts. */
 export async function requestNotificationPermission(): Promise<boolean> {
   try {
     await configureNotificationChannel();
@@ -107,7 +133,12 @@ export async function requestNotificationPermission(): Promise<boolean> {
     if (isAuthorized(current)) return true;
 
     const asked = await Notifications.requestPermissionsAsync({
-      ios: { allowAlert: true, allowBadge: true, allowSound: true },
+      ios: {
+        allowAlert: true,
+        allowBadge: true,
+        allowSound: true,
+        allowCriticalAlerts: true,
+      },
     });
     return isAuthorized(asked);
   } catch (error) {
@@ -126,7 +157,10 @@ export function resolveReminderTime(value: string | null | undefined): string | 
   return isValidClock(value) ? value : DEFAULT_REMINDER_TIME;
 }
 
-/** Day-before and due-day alerts at `reminderTime`. Past times are dropped. */
+/**
+ * Day-before and due-day alerts at `reminderTime`. Past times are dropped.
+ * Does not include the 5-minute follow-up — that is computed separately.
+ */
 export function getAlertDates(
   dueDate: ISODate,
   reminderTime: string = DEFAULT_REMINDER_TIME,
@@ -143,6 +177,26 @@ export function getAlertDates(
   };
 }
 
+/** The 5-minute follow-up ping after the due-day alert. */
+export function getDueDayFollowUpDate(
+  dueDate: ISODate,
+  reminderTime: string = DEFAULT_REMINDER_TIME,
+  now: number = Date.now(),
+): Date | null {
+  const clock = clockParts(reminderTime) ?? { hours: ALERT_HOUR, minutes: ALERT_MINUTE };
+  const dueDay = dateAtTime(dueDate, clock.hours, clock.minutes);
+  if (!dueDay) return null;
+  // The follow-up is 5 minutes after the due-day time on the same day.
+  const followUpActual = new Date(
+    dueDay.getFullYear(),
+    dueDay.getMonth(),
+    dueDay.getDate(),
+    dueDay.getHours(),
+    dueDay.getMinutes() + DUE_DAY_FOLLOW_UP_MINUTES,
+  );
+  return followUpActual.getTime() > now + 60_000 ? followUpActual : null;
+}
+
 /** A task's single alert, or `null` when it is off / done / already past. */
 export function getTaskAlertDate(task: Task, now: number = Date.now()): Date | null {
   if (task.done) return null;
@@ -156,15 +210,23 @@ export function getTaskAlertDate(task: Task, now: number = Date.now()): Date | n
   return date.getTime() > now + 60_000 ? date : null;
 }
 
-function buildDebtContent(debt: Debt, kind: typeof KIND_REMINDER | typeof KIND_DUE) {
+function buildDebtContent(debt: Debt, kind: NotificationKind) {
   const when = formatShortDate(debt.dueDate);
   return {
-    title: kind === KIND_REMINDER ? 'DEBT DUE TOMORROW' : 'DEBT DUE TODAY',
+    title:
+      kind === KIND_REMINDER
+        ? 'DEBT DUE TOMORROW'
+        : kind === KIND_DUE_FOLLOW_UP
+          ? 'STILL UNPAID — DEBT DUE TODAY'
+          : 'DEBT DUE TODAY',
     body:
       kind === KIND_REMINDER
         ? `${debt.person} · ${formatPeso(debt.amount)} is due ${when}.`
-        : `${debt.person} · ${formatPeso(debt.amount)} is due today. Pay it or mark it settled.`,
+        : `${debt.person} · ${formatPeso(debt.amount)} is due today. Pay it or mark it settled.${
+            kind === KIND_DUE_FOLLOW_UP ? ' This is your follow-up ping.' : ''
+          }`,
     sound: 'default' as const,
+    ...IOS_TIME_SENSITIVE,
     data: {
       kind,
       debtId: debt.id,
@@ -177,7 +239,7 @@ function buildDebtContent(debt: Debt, kind: typeof KIND_REMINDER | typeof KIND_D
 async function scheduleDebtAlert(
   debt: Debt,
   date: Date,
-  kind: typeof KIND_REMINDER | typeof KIND_DUE,
+  kind: NotificationKind,
 ): Promise<string | null> {
   try {
     return await Notifications.scheduleNotificationAsync({
@@ -194,14 +256,16 @@ async function scheduleDebtAlert(
   }
 }
 
-/** Cancels both stored debt alerts. Unknown/already-fired ids are ignored. */
+/** Cancels all stored debt alerts (up to 3). Unknown/already-fired ids are ignored. */
 export async function cancelDebtNotifications(
   notifications: Debt['notifications'] | null | undefined,
 ): Promise<void> {
   if (!notifications) return;
-  const ids = [notifications.reminderId, notifications.dueDayId].filter(
-    (id): id is string => typeof id === 'string' && id.length > 0,
-  );
+  const ids = [
+    notifications.reminderId,
+    notifications.dueDayId,
+    notifications.dueDayFollowUpId,
+  ].filter((id): id is string => typeof id === 'string' && id.length > 0);
   await Promise.all(
     ids.map(async (id) => {
       try {
@@ -234,22 +298,31 @@ export async function scheduleDebtNotifications(debt: Debt): Promise<Debt['notif
   await cancelDebtNotifications(debt.notifications);
 
   if (debt.paid) {
-    return { reminderId: null, dueDayId: null };
+    return { reminderId: null, dueDayId: null, dueDayFollowUpId: null };
   }
 
   const reminderTime = resolveReminderTime(debt.reminderTime);
   if (!reminderTime) {
-    return { reminderId: null, dueDayId: null };
+    return { reminderId: null, dueDayId: null, dueDayFollowUpId: null };
   }
   if (!(await hasNotificationPermission())) {
-    return { reminderId: null, dueDayId: null };
+    return { reminderId: null, dueDayId: null, dueDayFollowUpId: null };
   }
 
   const { reminder, dueDay } = getAlertDates(debt.dueDate, reminderTime);
   const reminderId = reminder ? await scheduleDebtAlert(debt, reminder, KIND_REMINDER) : null;
   const dueDayId = dueDay ? await scheduleDebtAlert(debt, dueDay, KIND_DUE) : null;
 
-  return { reminderId, dueDayId };
+  // 5-minute follow-up ping after the due-day alert.
+  let dueDayFollowUpId: string | null = null;
+  if (dueDay) {
+    const followUpDate = getDueDayFollowUpDate(debt.dueDate, reminderTime);
+    dueDayFollowUpId = followUpDate
+      ? await scheduleDebtAlert(debt, followUpDate, KIND_DUE_FOLLOW_UP)
+      : null;
+  }
+
+  return { reminderId, dueDayId, dueDayFollowUpId };
 }
 
 /**
@@ -269,7 +342,8 @@ export async function scheduleTaskNotification(task: Task): Promise<string | nul
       content: {
         title: 'TASK REMINDER',
         body: task.title,
-        sound: 'default',
+        sound: 'default' as const,
+        ...IOS_TIME_SENSITIVE,
         data: {
           kind: KIND_TASK,
           taskId: task.id,
@@ -321,14 +395,22 @@ export async function reconcileDebtNotifications(
   debts: Debt[],
   options: { enabled: boolean },
 ): Promise<DebtNotificationUpdate[]> {
-  await cancelScheduledKinds([KIND_REMINDER, KIND_DUE]);
+  await cancelScheduledKinds([KIND_REMINDER, KIND_DUE, KIND_DUE_FOLLOW_UP]);
 
   if (!options.enabled || !(await hasNotificationPermission())) {
     // Alerts are off, or permission was revoked after they were scheduled:
     // clear the stale ids so the ledger never claims an alarm is armed.
     return debts
-      .filter((debt) => debt.notifications.reminderId || debt.notifications.dueDayId)
-      .map((debt) => ({ id: debt.id, notifications: { reminderId: null, dueDayId: null } }));
+      .filter(
+        (debt) =>
+          debt.notifications.reminderId ||
+          debt.notifications.dueDayId ||
+          debt.notifications.dueDayFollowUpId,
+      )
+      .map((debt) => ({
+        id: debt.id,
+        notifications: { reminderId: null, dueDayId: null, dueDayFollowUpId: null },
+      }));
   }
 
   const upcoming = debts
@@ -352,9 +434,15 @@ export async function reconcileDebtNotifications(
   // so their persisted ids must be cleared too.
   const scheduledIds = new Set(upcoming.map((debt) => debt.id));
   debts.forEach((debt) => {
-    const wasScheduled = debt.notifications.reminderId || debt.notifications.dueDayId;
+    const wasScheduled =
+      debt.notifications.reminderId ||
+      debt.notifications.dueDayId ||
+      debt.notifications.dueDayFollowUpId;
     if (!scheduledIds.has(debt.id) && wasScheduled) {
-      updates.push({ id: debt.id, notifications: { reminderId: null, dueDayId: null } });
+      updates.push({
+        id: debt.id,
+        notifications: { reminderId: null, dueDayId: null, dueDayFollowUpId: null },
+      });
     }
   });
 
@@ -412,5 +500,5 @@ export function describeAlertPlan(
   const parts: string[] = [];
   if (reminder) parts.push(formatShortDate(addDaysISO(dueDate, -1)));
   if (dueDay) parts.push(formatShortDate(dueDate));
-  return `ALERTS · ${parts.join(' + ')} AT ${formatClockLabel(clock)}`;
+  return `ALERTS · ${parts.join(' + ')} AT ${formatClockLabel(clock)} + 5 MIN FOLLOW-UP`;
 }

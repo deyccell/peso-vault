@@ -358,7 +358,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           createdAt: Date.now(),
           reminderTime: reminderTime ?? null,
           ...(repeatMonthly ? { repeatMonthly: true } : {}),
-          notifications: { reminderId: null, dueDayId: null },
+          notifications: { reminderId: null, dueDayId: null, dueDayFollowUpId: null },
           ...(note ? { note } : {}),
         };
         dispatch({ type: 'addDebt', debt });
@@ -383,7 +383,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         if (paid) {
           await cancelDebtNotifications(debt.notifications);
-          applyNotifications(id, { reminderId: null, dueDayId: null });
+          applyNotifications(id, { reminderId: null, dueDayId: null, dueDayFollowUpId: null });
 
           // If it's a recurring debt, spawn next month's copy on the same day.
           if (debt.repeatMonthly) {
@@ -399,7 +399,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               dueDate: nextDueDate,
               paid: false,
               createdAt: Date.now(),
-              notifications: { reminderId: null, dueDayId: null },
+              notifications: { reminderId: null, dueDayId: null, dueDayFollowUpId: null },
             };
             dispatch({ type: 'addDebt', debt: nextDebt });
 
@@ -611,7 +611,7 @@ function BootScreen() {
             shadowRadius: 0,
           },
         ]}>
-        <Text style={styles.bootTitle}>PESO VAULT</Text>
+        <Text style={styles.bootTitle}>KATCHING</Text>
         <Text style={styles.bootSubtitle}>LOADING YOUR LEDGER</Text>
         <ActivityIndicator color={INK} />
       </View>

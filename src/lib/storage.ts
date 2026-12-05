@@ -94,12 +94,17 @@ function asShadow(value: unknown): ShadowToken {
 function asNotifications(value: unknown): Debt['notifications'] {
   if (typeof value === 'string') {
     // Legacy shape: a bare reminder id.
-    return { reminderId: value || null, dueDayId: null };
+    return { reminderId: value || null, dueDayId: null, dueDayFollowUpId: null };
   }
   const record = asRecord(value);
   const reminderId = asString(record?.reminderId);
   const dueDayId = asString(record?.dueDayId);
-  return { reminderId: reminderId || null, dueDayId: dueDayId || null };
+  const dueDayFollowUpId = asString(record?.dueDayFollowUpId);
+  return {
+    reminderId: reminderId || null,
+    dueDayId: dueDayId || null,
+    dueDayFollowUpId: dueDayFollowUpId || null,
+  };
 }
 
 /**
@@ -202,6 +207,7 @@ export function normalizeChip(value: unknown, index: number): QuickChip | null {
 export function normalizeSettings(value: unknown): Settings {
   const record = asRecord(value) ?? {};
   const imageUri = asString(record.calendarImageUri);
+  const customColorsRecord = asRecord(record.customColors);
   return {
     paletteId: getPalette(asString(record.paletteId) || undefined).id,
     radius: asRadius(record.radius),
@@ -217,6 +223,13 @@ export function normalizeSettings(value: unknown): Settings {
       record.notificationsEnabled,
       DEFAULT_SETTINGS.notificationsEnabled,
     ),
+    ...(customColorsRecord && {
+      customColors: {
+        bg: asString(customColorsRecord.bg) || '#F4F4F0',
+        primary: asString(customColorsRecord.primary) || '#FFD60A',
+        alt: asString(customColorsRecord.alt) || '#3A86FF',
+      },
+    }),
   };
 }
 

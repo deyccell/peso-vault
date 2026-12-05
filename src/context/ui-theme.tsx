@@ -8,7 +8,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { ViewStyle } from 'react-native';
 
-import { BORDER_WIDTH, getPalette, INK } from '@/constants/palettes';
+import { BORDER_WIDTH, buildCustomPalette, getPalette, INK } from '@/constants/palettes';
 import { useAppSettings } from '@/context/store';
 import type { Palette, RadiusToken, ShadowToken } from '@/types';
 
@@ -67,15 +67,21 @@ export function NeoThemeProvider({ children }: { children: ReactNode }) {
   const settings = useAppSettings();
 
   const value = useMemo<NeoTheme>(
-    () => ({
-      palette: getPalette(settings.paletteId),
-      radius: settings.radius,
-      shadow: settings.shadow,
-      borderWidth: BORDER_WIDTH,
-      ink: INK,
-      haptics: settings.hapticsEnabled,
-    }),
-    [settings.paletteId, settings.radius, settings.shadow, settings.hapticsEnabled],
+    () => {
+      const palette =
+        settings.paletteId === 'custom' && settings.customColors
+          ? buildCustomPalette(settings.customColors)
+          : getPalette(settings.paletteId);
+      return {
+        palette,
+        radius: settings.radius,
+        shadow: settings.shadow,
+        borderWidth: BORDER_WIDTH,
+        ink: INK,
+        haptics: settings.hapticsEnabled,
+      };
+    },
+    [settings.paletteId, settings.customColors, settings.radius, settings.shadow, settings.hapticsEnabled],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

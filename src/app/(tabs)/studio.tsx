@@ -66,7 +66,7 @@ export default function StudioScreen() {
     const applied = await actions.updateSettings({ notificationsEnabled: next });
     setAlertNote(
       next && !applied
-        ? 'PERMISSION WAS DECLINED. ENABLE NOTIFICATIONS FOR PESO VAULT IN iOS SETTINGS.'
+        ? 'PERMISSION WAS DECLINED. ENABLE NOTIFICATIONS FOR KATCHING IN iOS SETTINGS.'
         : null,
     );
   };
@@ -86,15 +86,29 @@ export default function StudioScreen() {
         <View style={styles.titleBlock}>
           <NeoText variant="display">STUDIO</NeoText>
           <NeoText variant="caption" color="#4A4A4A">
-            RESKIN THE VAULT WITHOUT RESTARTING IT
+            RESKIN KATCHING WITHOUT RESTARTING IT
           </NeoText>
         </View>
 
         <NeoSection title="PALETTE" caption="TAP TO APPLY INSTANTLY">
           <PalettePicker
             activeId={settings.paletteId}
+            customColors={settings.customColors ?? undefined}
             onSelect={(id: PaletteId) => {
               void actions.updateSettings({ paletteId: id });
+              if (id === 'custom' && !settings.customColors) {
+                void actions.updateSettings({
+                  customColors: { bg: '#F4F4F0', primary: '#FFD60A', alt: '#3A86FF' },
+                });
+              }
+            }}
+            onCustomColorChange={(field, value) => {
+              void actions.updateSettings({
+                customColors: {
+                  ...(settings.customColors ?? { bg: '#F4F4F0', primary: '#FFD60A', alt: '#3A86FF' }),
+                  [field]: value,
+                },
+              });
             }}
           />
         </NeoSection>
@@ -193,7 +207,7 @@ export default function StudioScreen() {
 
         <View style={[styles.about, { borderColor: ink, borderWidth }]}>
           <NeoText variant="caption" color="#3A3A3A" align="center">
-            PESO VAULT · OFFLINE-FIRST · NO ACCOUNTS · NO TRACKING
+            KATCHING · OFFLINE-FIRST · NO ACCOUNTS · NO TRACKING
           </NeoText>
           <NeoText variant="caption" color="#3A3A3A" align="center">
             ALL AMOUNTS IN PHILIPPINE PESO (₱)

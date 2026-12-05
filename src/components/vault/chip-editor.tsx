@@ -91,7 +91,7 @@ export function ChipEditor({
       visible={visible}
       onClose={onClose}
       title="QUICK CHIPS"
-      subtitle="ONE-TAP EXPENSES FOR THE VAULT"
+      subtitle="ONE-TAP EXPENSES FOR KATCHING"
       footer={<NeoButton label="Done" onPress={onClose} fullWidth size="lg" />}>
       <View style={styles.section}>
         <View style={styles.sectionHead}>
