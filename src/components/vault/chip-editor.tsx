@@ -53,6 +53,7 @@ export function ChipEditor({
   const [amountText, setAmountText] = useState('');
   const [labelError, setLabelError] = useState<string | undefined>(undefined);
   const [amountError, setAmountError] = useState<string | undefined>(undefined);
+  const [formError, setFormError] = useState<string | undefined>(undefined);
   const [editingChipId, setEditingChipId] = useState<string | null>(null);
 
   const clearFields = () => {
@@ -60,6 +61,7 @@ export function ChipEditor({
     setAmountText('');
     setLabelError(undefined);
     setAmountError(undefined);
+    setFormError(undefined);
     setEditingChipId(null);
   };
 
@@ -79,11 +81,14 @@ export function ChipEditor({
     setAmountText(chip.amount === null ? '' : toAmountInput(chip.amount));
     setLabelError(undefined);
     setAmountError(undefined);
+    setFormError(undefined);
   };
 
   const save = () => {
     if (!label.trim()) {
+      const message = 'LABEL IS REQUIRED — GIVE THE CHIP A SHORT NAME.';
       setLabelError('LABEL IS REQUIRED');
+      setFormError(message);
       Alert.alert('ADD A LABEL', 'Give your chip a short name like FOOD or FARE.');
       return;
     }
@@ -91,6 +96,7 @@ export function ChipEditor({
     const parsedLabel = parseChipLabel(label);
     if (!parsedLabel.ok) {
       setLabelError(parsedLabel.error);
+      setFormError(parsedLabel.error);
       return;
     }
 
@@ -102,15 +108,18 @@ export function ChipEditor({
     );
     if (duplicate) {
       setLabelError('THAT CHIP ALREADY EXISTS');
+      setFormError('THAT CHIP ALREADY EXISTS — PICK ANOTHER LABEL.');
       return;
     }
 
     const parsedAmount = parseOptionalAmount(amountText);
     if (!parsedAmount.ok) {
       setAmountError(parsedAmount.error);
+      setFormError(parsedAmount.error);
       return;
     }
 
+    setFormError(undefined);
     const payload = { label: parsedLabel.value, amount: parsedAmount.value };
     if (editingChipId && onUpdate) {
       onUpdate(editingChipId, payload);
@@ -126,7 +135,55 @@ export function ChipEditor({
       onClose={onClose}
       title="QUICK CHIPS"
       subtitle="ONE-TAP EXPENSES FOR KATCHING"
-      footer={<NeoButton label="Done" onPress={onClose} fullWidth size="lg" />}>
+      footer={
+        <>
+          {formError ? (
+            <View
+              style={[
+                styles.errorBanner,
+                { borderColor: palette.danger, borderWidth, borderRadius: radius },
+              ]}>
+              <NeoText variant="caption" color={palette.danger}>
+                {formError}
+              </NeoText>
+            </View>
+          ) : null}
+
+          <View style={styles.actionRow}>
+            <NeoButton
+              label={
+                addBlocked
+                  ? `LIMIT REACHED (${MAX_CHIPS})`
+                  : editing
+                    ? 'Save chip'
+                    : 'Add chip'
+              }
+              onPress={save}
+              disabled={addBlocked}
+              style={styles.actionGrow}
+              icon={
+                editing ? (
+                  <Check size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
+                ) : (
+                  <Plus size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
+                )
+              }
+            />
+
+            {editing ? (
+              <NeoButton label="Cancel" variant="surface" size="md" onPress={clearFields} />
+            ) : null}
+          </View>
+
+          {addBlocked ? (
+            <NeoText variant="caption" color="#4A4A4A">
+              DELETE A CHIP TO ADD A NEW ONE.
+            </NeoText>
+          ) : null}
+
+          <NeoButton label="Done" variant="surface" size="sm" onPress={onClose} fullWidth />
+        </>
+      }>
       <View style={styles.section}>
         <View style={styles.sectionHead}>
           <NeoText variant="label" color="#4A4A4A">
@@ -249,6 +306,7 @@ export function ChipEditor({
           onChangeText={(next) => {
             setLabel(next);
             if (labelError) setLabelError(undefined);
+            if (formError) setFormError(undefined);
           }}
           placeholder="COFFEE"
           autoCapitalize="characters"
@@ -264,6 +322,7 @@ export function ChipEditor({
           onChangeText={(next) => {
             setAmountText(next);
             if (amountError) setAmountError(undefined);
+            if (formError) setFormError(undefined);
           }}
           prefix="₱"
           placeholder="OPTIONAL"
@@ -274,38 +333,6 @@ export function ChipEditor({
           returnKeyType="done"
           onSubmitEditing={save}
         />
-
-        <View style={styles.actionRow}>
-          <NeoButton
-            label={
-              addBlocked
-                ? `LIMIT REACHED (${MAX_CHIPS})`
-                : editing
-                  ? 'Save chip'
-                  : 'Add chip'
-            }
-            onPress={save}
-            disabled={addBlocked}
-            style={styles.actionGrow}
-            icon={
-              editing ? (
-                <Check size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
-              ) : (
-                <Plus size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
-              )
-            }
-          />
-
-          {editing ? (
-            <NeoButton label="Cancel" variant="surface" size="md" onPress={clearFields} />
-          ) : null}
-        </View>
-
-        {addBlocked ? (
-          <NeoText variant="caption" color="#4A4A4A">
-            DELETE A CHIP TO ADD A NEW ONE.
-          </NeoText>
-        ) : null}
       </View>
     </NeoModal>
   );
@@ -357,6 +384,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     gap: 10,
+  },
+  errorBanner: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   actionGrow: {
     flex: 1,

@@ -623,13 +623,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       addChip: ({ label, amount }) => {
-        // Hard cap keeps the strip two rows tall; the editor disables Add too.
-        if (read().quickChips.length >= MAX_QUICK_CHIPS) return;
         const chip: QuickChip = {
           id: createId('chip'),
           label,
           amount: amount === null ? null : roundPeso(amount),
         };
+        // The reducer enforces the 12-chip cap; dispatching unconditionally means
+        // a stale stateRef can never silently swallow a legitimate add.
         dispatch({ type: 'addChip', chip });
       },
 
