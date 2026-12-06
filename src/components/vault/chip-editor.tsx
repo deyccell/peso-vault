@@ -7,7 +7,7 @@
  */
 import { Plus, RotateCcw, Trash2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
 import { NeoInput } from '@/components/neo/neo-input';
@@ -21,8 +21,8 @@ import {
 } from '@/lib/validation';
 import type { QuickChip } from '@/types';
 
-/** Eight chips fit two rows of four at the smallest phone width. */
-export const MAX_CHIPS = 8;
+/** Ten chips fit two rows of five at the smallest phone width. */
+export const MAX_CHIPS = 10;
 
 export type ChipEditorProps = {
   visible: boolean;
@@ -59,6 +59,12 @@ export function ChipEditor({
   const full = chips.length >= MAX_CHIPS;
 
   const add = () => {
+    if (!label.trim()) {
+      setLabelError('LABEL IS REQUIRED');
+      Alert.alert('ADD A LABEL', 'Give your chip a short name like FOOD or FARE.');
+      return;
+    }
+
     const parsedLabel = parseChipLabel(label);
     if (!parsedLabel.ok) {
       setLabelError(parsedLabel.error);
@@ -114,44 +120,46 @@ export function ChipEditor({
             </NeoText>
           </View>
         ) : (
-          chips.map((chip) => (
-            <View
-              key={chip.id}
-              style={[
-                styles.chipRow,
-                {
-                  borderColor: ink,
-                  borderWidth,
-                  borderRadius: radius,
-                  backgroundColor: palette.surface,
-                },
-              ]}>
-              <View style={styles.chipText}>
-                <NeoText variant="heading" numberOfLines={1}>
-                  {chip.label}
-                </NeoText>
-                <NeoText variant="caption" color="#4A4A4A">
-                  {chip.amount === null ? 'NO PRESET AMOUNT' : formatPeso(chip.amount)}
-                </NeoText>
-              </View>
-
-              <Pressable
-                onPress={() => onDelete(chip.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${chip.label} chip`}
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.trash,
+          <View style={styles.chipList}>
+            {chips.map((chip) => (
+              <View
+                key={chip.id}
+                style={[
+                  styles.chipRow,
                   {
                     borderColor: ink,
                     borderWidth,
-                    backgroundColor: pressed ? palette.danger : palette.surface,
+                    borderRadius: radius,
+                    backgroundColor: palette.surface,
                   },
                 ]}>
-                <Trash2 size={14} color={ink} strokeWidth={3} />
-              </Pressable>
-            </View>
-          ))
+                <View style={styles.chipText}>
+                  <NeoText variant="heading" numberOfLines={1}>
+                    {chip.label}
+                  </NeoText>
+                  <NeoText variant="caption" color="#4A4A4A">
+                    {chip.amount === null ? 'NO PRESET AMOUNT' : formatPeso(chip.amount)}
+                  </NeoText>
+                </View>
+
+                <Pressable
+                  onPress={() => onDelete(chip.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${chip.label} chip`}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    styles.trash,
+                    {
+                      borderColor: ink,
+                      borderWidth,
+                      backgroundColor: pressed ? palette.danger : palette.surface,
+                    },
+                  ]}>
+                  <Trash2 size={14} color={ink} strokeWidth={3} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
         )}
 
         {onRestoreDefaults ? (
@@ -235,6 +243,10 @@ const styles = StyleSheet.create({
   },
   note: {
     padding: 12,
+  },
+  chipList: {
+    paddingTop: 6,
+    gap: 10,
   },
   chipRow: {
     flexDirection: 'row',

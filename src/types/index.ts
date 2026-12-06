@@ -183,12 +183,14 @@ export type StoreAction =
   | { type: 'hydrate'; state: PersistedState }
   | { type: 'setStartingBalance'; amount: Peso }
   | { type: 'addExpense'; expense: Expense }
+  | { type: 'updateExpense'; id: string; patch: Partial<Omit<Expense, 'id' | 'createdAt'>> }
   | { type: 'deleteExpense'; id: string }
   | { type: 'addDebt'; debt: Debt }
   | { type: 'updateDebt'; id: string; patch: Partial<Omit<Debt, 'id' | 'createdAt'>> }
   | { type: 'deleteDebt'; id: string }
   | { type: 'setDebtNotifications'; id: string; notifications: Debt['notifications'] }
   | { type: 'addTask'; task: Task }
+  | { type: 'updateTask'; id: string; patch: Partial<Omit<Task, 'id' | 'createdAt'>> }
   | { type: 'toggleTask'; id: string }
   | { type: 'deleteTask'; id: string }
   | { type: 'setTaskNotification'; id: string; notificationId: string | null }

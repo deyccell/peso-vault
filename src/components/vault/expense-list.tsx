@@ -56,10 +56,12 @@ function dayHeading(iso: ISODate): string {
 export type ExpenseListProps = {
   expenses: Expense[];
   chips?: QuickChip[];
+  /** Tapping a row opens the composer pre-filled for editing. */
+  onEdit?: (expense: Expense) => void;
   onDelete: (id: string) => void;
 };
 
-export function ExpenseList({ expenses, chips = [], onDelete }: ExpenseListProps) {
+export function ExpenseList({ expenses, chips = [], onEdit, onDelete }: ExpenseListProps) {
   const { palette, radius, borderWidth, ink } = useTheme();
   const [pending, setPending] = useState<Expense | null>(null);
 
@@ -109,44 +111,51 @@ export function ExpenseList({ expenses, chips = [], onDelete }: ExpenseListProps
                   ? { borderTopColor: ink, borderTopWidth: 2 }
                   : null,
               ]}>
-              <View style={styles.rowText}>
-                <NeoText variant="heading" numberOfLines={1}>
-                  {expense.name}
-                </NeoText>
-                {expense.chipId && chipLabels.get(expense.chipId) ? (
-                  <View
-                    style={[
-                      styles.tag,
-                      { borderColor: ink, borderWidth: 2, backgroundColor: palette.alt },
-                    ]}>
-                    <NeoText variant="caption" color={palette.altInk}>
-                      {chipLabels.get(expense.chipId)}
-                    </NeoText>
-                  </View>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={onEdit ? () => onEdit(expense) : undefined}
+                disabled={!onEdit}
+                accessibilityRole={onEdit ? 'button' : undefined}
+                accessibilityLabel={onEdit ? `Edit ${expense.name}` : undefined}
+                accessibilityHint={onEdit ? 'Opens the expense form to make changes' : undefined}
+                style={styles.rowMain}>
+                <View style={styles.rowText}>
+                  <NeoText variant="heading" numberOfLines={1}>
+                    {expense.name}
+                  </NeoText>
+                  {expense.chipId && chipLabels.get(expense.chipId) ? (
+                    <View
+                      style={[
+                        styles.tag,
+                        { borderColor: ink, borderWidth: 2, backgroundColor: palette.alt },
+                      ]}>
+                      <NeoText variant="caption" color={palette.altInk}>
+                        {chipLabels.get(expense.chipId)}
+                      </NeoText>
+                    </View>
+                  ) : null}
+                </View>
 
-              <View style={styles.rowRight}>
                 <NeoText variant="mono" numberOfLines={1}>
                   {formatPeso(expense.amount)}
                 </NeoText>
-                <Pressable
-                  onPress={() => setPending(expense)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${expense.name}`}
-                  accessibilityHint="Asks for confirmation first"
-                  hitSlop={8}
-                  style={({ pressed }) => [
-                    styles.deleteButton,
-                    {
-                      borderColor: ink,
-                      borderWidth,
-                      backgroundColor: pressed ? palette.danger : palette.surface,
-                    },
-                  ]}>
-                  <Trash2 size={13} color={palette.ink} strokeWidth={3} />
-                </Pressable>
-              </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setPending(expense)}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${expense.name}`}
+                accessibilityHint="Asks for confirmation first"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.deleteButton,
+                  {
+                    borderColor: ink,
+                    borderWidth,
+                    backgroundColor: pressed ? palette.danger : palette.surface,
+                  },
+                ]}>
+                <Trash2 size={13} color={palette.ink} strokeWidth={3} />
+              </Pressable>
             </View>
           ))}
         </NeoCard>
@@ -222,16 +231,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 10,
+    gap: 10,
+  },
+  rowMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
   rowText: {
     flex: 1,
     gap: 4,
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
   },
   tag: {
     alignSelf: 'flex-start',

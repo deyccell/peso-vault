@@ -59,9 +59,7 @@ export function SpendingSummary({ expenses, chips }: SpendingSummaryProps) {
 
   const barStyles = {
     bar: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
+      gap: 4,
       paddingHorizontal: 12,
       paddingVertical: 10,
       backgroundColor: palette.surface,
@@ -69,16 +67,14 @@ export function SpendingSummary({ expenses, chips }: SpendingSummaryProps) {
       borderWidth,
       borderRadius: radius,
     },
-    barContent: {
+    barTopRow: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       justifyContent: 'space-between' as const,
-      gap: 10,
+      gap: 8,
     },
-    barRight: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      gap: 6,
+    barTitle: {
+      flex: 1,
     },
     panel: {
       padding: 12,
@@ -131,22 +127,21 @@ export function SpendingSummary({ expenses, chips }: SpendingSummaryProps) {
           expanded ? 'Hide spending breakdown' : 'Show spending breakdown'
         }
         style={barStyles.bar}>
-        <View style={barStyles.barContent}>
-          <NeoText variant="heading">THIS MONTH'S BREAKDOWN</NeoText>
-          <View style={barStyles.barRight}>
-            <NeoText variant="mono">
-              {categories.length > 0 ? formatPeso(categories[0].amount) : '₱0'}
-            </NeoText>
-            <NeoText variant="caption" color="#4A4A4A">
-              TOP · {formatPeso(total)} TOTAL
-            </NeoText>
-            {expanded ? (
-              <ChevronUp size={16} color={ink} strokeWidth={3} />
-            ) : (
-              <ChevronDown size={16} color={ink} strokeWidth={3} />
-            )}
-          </View>
+        <View style={barStyles.barTopRow}>
+          <NeoText variant="heading" numberOfLines={1} style={barStyles.barTitle}>
+            THIS MONTH'S BREAKDOWN
+          </NeoText>
+          {expanded ? (
+            <ChevronUp size={16} color={ink} strokeWidth={3} />
+          ) : (
+            <ChevronDown size={16} color={ink} strokeWidth={3} />
+          )}
         </View>
+
+        <NeoText variant="caption" color="#4A4A4A" numberOfLines={1}>
+          {formatPeso(total)} TOTAL
+          {categories.length > 0 ? ` · TOP: ${categories[0].label} ${formatPeso(categories[0].amount)}` : ''}
+        </NeoText>
       </Pressable>
 
       {expanded && categories.length > 0 ? (

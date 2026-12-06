@@ -226,8 +226,11 @@ export default function PlannerScreen() {
           tasks={dayTasks}
           debts={dayDebts}
           showHeading={false}
-          onAddTask={(title, reminderTime) => {
-            void actions.addTask({ title, date: selected, reminderTime });
+          onAddTask={(title, reminderTime, repeatMonthly) => {
+            void actions.addTask({ title, date: selected, reminderTime, repeatMonthly });
+          }}
+          onUpdateTask={(id, input) => {
+            void actions.updateTask(id, { ...input, date: selected });
           }}
           onToggleTask={(id) => {
             void actions.toggleTask(id);
@@ -250,7 +253,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 14,
     paddingBottom: 28,
     gap: 16,
   },
@@ -262,12 +265,14 @@ const styles = StyleSheet.create({
   },
   headerTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
   },
   navGroup: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+    paddingTop: 2,
   },
   headerBottom: {
     flexDirection: 'row',

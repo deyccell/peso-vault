@@ -21,7 +21,7 @@ import {
   parseDate,
   parseName,
 } from '@/lib/validation';
-import type { ISODate, QuickChip } from '@/types';
+import type { Expense, ISODate, QuickChip } from '@/types';
 
 export type ExpenseDraft = {
   name: string;
@@ -37,6 +37,8 @@ export type ExpenseComposerProps = {
   initialDate?: ISODate;
   /** Opens with this chip already applied (Vault quick-add strip). */
   initialChipId?: string;
+  /** When set, the sheet edits this expense instead of creating a new one. */
+  initialExpense?: Expense | null;
   onClose: () => void;
   onSubmit: (draft: ExpenseDraft) => void;
 };
@@ -46,6 +48,7 @@ export function ExpenseComposer({
   chips,
   initialDate,
   initialChipId,
+  initialExpense,
   onClose,
   onSubmit,
 }: ExpenseComposerProps) {
@@ -59,6 +62,17 @@ export function ExpenseComposer({
   // Every open starts from a clean draft — a cancelled expense must not leak.
   useEffect(() => {
     if (!visible) return;
+
+    if (initialExpense) {
+      setName(initialExpense.name);
+      setAmountText(toAmountInput(initialExpense.amount));
+      setDate(initialExpense.date);
+      setChipId(initialExpense.chipId);
+      setNameError(undefined);
+      setAmountError(undefined);
+      return;
+    }
+
     const preselected = initialChipId
       ? chips.find((chip) => chip.id === initialChipId)
       : undefined;
@@ -71,12 +85,13 @@ export function ExpenseComposer({
     setChipId(preselected?.id);
     setNameError(undefined);
     setAmountError(undefined);
-  }, [visible, initialDate, initialChipId, chips]);
+  }, [visible, initialDate, initialChipId, chips, initialExpense]);
 
   const amountPreview = parseAmountInput(amountText);
+  const verb = initialExpense ? 'UPDATE' : 'SAVE';
   const primaryLabel = amountPreview.ok
-    ? `SAVE ${formatPeso(amountPreview.value)}`
-    : 'SAVE EXPENSE';
+    ? `${verb} ${formatPeso(amountPreview.value)}`
+    : `${verb} EXPENSE`;
 
   const applyChip = (chip: QuickChip) => {
     const alreadySelected = chipId === chip.id;
@@ -118,8 +133,10 @@ export function ExpenseComposer({
     <NeoModal
       visible={visible}
       onClose={onClose}
-      title="NEW EXPENSE"
-      subtitle="MONEY LEAVING YOUR POCKET"
+      title={initialExpense ? 'EDIT EXPENSE' : 'NEW EXPENSE'}
+      subtitle={
+        initialExpense ? 'UPDATE THIS RECEIPT' : 'MONEY LEAVING YOUR POCKET'
+      }
       footer={
         <>
           <NeoButton label={primaryLabel} onPress={submit} fullWidth size="lg" />

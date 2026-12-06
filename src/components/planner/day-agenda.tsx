@@ -4,7 +4,7 @@
  * ledger — but they are impossible to miss, which is the point.
  */
 import { AlertTriangle, Bell, Check, Plus, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { NeoButton } from '@/components/neo/neo-button';
@@ -34,6 +34,10 @@ export type DayAgendaProps = {
   /** The planner's day sheet already prints the date in its header. */
   showHeading?: boolean;
   onAddTask: (title: string, reminderTime: string | null, repeatMonthly: boolean) => void;
+  onUpdateTask?: (
+    id: string,
+    input: { title: string; reminderTime: string | null; repeatMonthly: boolean },
+  ) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
 };
@@ -44,6 +48,7 @@ export function DayAgenda({
   debts,
   showHeading = true,
   onAddTask,
+  onUpdateTask,
   onToggleTask,
   onDeleteTask,
 }: DayAgendaProps) {
@@ -53,18 +58,53 @@ export function DayAgenda({
   const [reminderOn, setReminderOn] = useState(false);
   const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
   const [repeatMonthly, setRepeatMonthly] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 
-  const add = () => {
+  const resetComposer = () => {
+    setEditingTaskId(null);
+    setTitle('');
+    setError(undefined);
+    setReminderOn(false);
+    setReminderTime(DEFAULT_REMINDER_TIME);
+    setRepeatMonthly(false);
+  };
+
+  const submit = () => {
     const parsed = parseTaskTitle(title);
     if (!parsed.ok) {
       setError(parsed.error);
       return;
     }
-    onAddTask(parsed.value, reminderOn ? reminderTime : null, repeatMonthly);
-    setTitle('');
-    setError(undefined);
-    setRepeatMonthly(false);
+    const reminder = reminderOn ? reminderTime : null;
+    if (editingTaskId && onUpdateTask) {
+      onUpdateTask(editingTaskId, {
+        title: parsed.value,
+        reminderTime: reminder,
+        repeatMonthly,
+      });
+    } else {
+      onAddTask(parsed.value, reminder, repeatMonthly);
+    }
+    resetComposer();
   };
+
+  const startEditTask = (task: Task) => {
+    setEditingTaskId(task.id);
+    setTitle(task.title);
+    setError(undefined);
+    const hasReminder = isValidClock(task.reminderTime);
+    setReminderOn(hasReminder);
+    setReminderTime(
+      hasReminder && task.reminderTime ? task.reminderTime : DEFAULT_REMINDER_TIME,
+    );
+    setRepeatMonthly(Boolean(task.repeatMonthly));
+  };
+
+  // Switching to another day must not leave a task edit armed against it.
+  useEffect(() => {
+    resetComposer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
 
   const remaining = tasks.filter((task) => !task.done).length;
 
@@ -185,7 +225,11 @@ export function DayAgenda({
                 {task.done ? <Check size={14} color={ink} strokeWidth={4} /> : null}
               </Pressable>
 
-              <View style={styles.taskText}>
+              <Pressable
+                onPress={() => startEditTask(task)}
+                accessibilityRole="button"
+                accessibilityLabel={`Edit task ${task.title}`}
+                style={styles.taskText}>
                 <NeoText
                   variant="body"
                   numberOfLines={3}
@@ -204,7 +248,7 @@ export function DayAgenda({
                     </NeoText>
                   </View>
                 ) : null}
-              </View>
+              </Pressable>
 
               <Pressable
                 onPress={() => onDeleteTask(task.id)}
@@ -227,8 +271,25 @@ export function DayAgenda({
       </NeoCard>
 
       <View style={styles.composer}>
+        {editingTaskId ? (
+          <View
+            style={[
+              styles.editingBanner,
+              {
+                backgroundColor: palette.highlight,
+                borderColor: ink,
+                borderWidth,
+                borderRadius: radius,
+              },
+            ]}>
+            <NeoText variant="caption" color={palette.highlightInk}>
+              EDITING TASK — CHANGE IT BELOW OR CANCEL.
+            </NeoText>
+          </View>
+        ) : null}
+
         <NeoInput
-          label="NEW TO-DO"
+          label={editingTaskId ? 'EDIT TO-DO' : 'NEW TO-DO'}
           value={title}
           onChangeText={(next) => {
             setTitle(next);
@@ -238,7 +299,6 @@ export function DayAgenda({
           maxLength={80}
           error={error}
           returnKeyType="done"
-          onSubmitEditing={add}
         />
 
         <NeoReminder
@@ -269,11 +329,21 @@ export function DayAgenda({
         </View>
 
         <NeoButton
-          label="Add task"
-          onPress={add}
+          label={editingTaskId ? 'Update task' : 'Add task'}
+          onPress={submit}
           fullWidth
           icon={<Plus size={16} color={palette.accentInk} strokeWidth={3} />}
         />
+
+        {editingTaskId ? (
+          <NeoButton
+            label="Cancel edit"
+            variant="surface"
+            size="sm"
+            fullWidth
+            onPress={resetComposer}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -378,5 +448,9 @@ const styles = StyleSheet.create({
   },
   composer: {
     gap: 10,
+  },
+  editingBanner: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
 });

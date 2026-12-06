@@ -86,11 +86,14 @@ export type AddChipInput = {
 export type FinanceActions = {
   setStartingBalance: (amount: number) => void;
   addExpense: (input: AddExpenseInput) => void;
+  updateExpense: (id: string, input: AddExpenseInput) => void;
   deleteExpense: (id: string) => void;
   addDebt: (input: AddDebtInput) => Promise<void>;
+  updateDebt: (id: string, input: AddDebtInput) => Promise<void>;
   toggleDebtPaid: (id: string) => Promise<void>;
   deleteDebt: (id: string) => Promise<void>;
   addTask: (input: AddTaskInput) => Promise<void>;
+  updateTask: (id: string, input: AddTaskInput) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   addChip: (input: AddChipInput) => void;
@@ -148,6 +151,14 @@ export function financeReducer(state: PersistedState, action: StoreAction): Pers
     case 'addExpense':
       return { ...state, expenses: [action.expense, ...state.expenses] };
 
+    case 'updateExpense':
+      return {
+        ...state,
+        expenses: state.expenses.map((expense) =>
+          expense.id === action.id ? { ...expense, ...action.patch } : expense,
+        ),
+      };
+
     case 'deleteExpense':
       return {
         ...state,
@@ -178,6 +189,14 @@ export function financeReducer(state: PersistedState, action: StoreAction): Pers
 
     case 'addTask':
       return { ...state, tasks: [action.task, ...state.tasks] };
+
+    case 'updateTask':
+      return {
+        ...state,
+        tasks: state.tasks.map((task) =>
+          task.id === action.id ? { ...task, ...action.patch } : task,
+        ),
+      };
 
     case 'toggleTask':
       return {
@@ -343,6 +362,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'addExpense', expense });
       },
 
+      updateExpense: (id, { name, amount, date, chipId }) => {
+        dispatch({
+          type: 'updateExpense',
+          id,
+          patch: {
+            name,
+            amount: roundPeso(amount),
+            date,
+            chipId: chipId,
+          },
+        });
+      },
+
       deleteExpense: (id) => {
         dispatch({ type: 'deleteExpense', id });
       },
@@ -372,6 +404,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         const notifications = await scheduleDebtNotifications(debt);
         applyNotifications(debt.id, notifications);
+      },
+
+      updateDebt: async (
+        id,
+        { person, amount, dueDate, note, reminderTime, direction, repeatMonthly },
+      ) => {
+        const existing = read().debts.find((item) => item.id === id);
+        if (!existing) return;
+
+        // Cancel the old alarms before changing the due date or reminder time so
+        // a stale trigger can never fire against the edited debt.
+        await cancelDebtNotifications(existing.notifications);
+
+        const patch: Partial<Omit<Debt, 'id' | 'createdAt'>> = {
+          person,
+          amount: roundPeso(amount),
+          dueDate,
+          direction: direction ?? existing.direction,
+          reminderTime: reminderTime ?? null,
+          repeatMonthly: Boolean(repeatMonthly),
+          notifications: { reminderId: null, dueDayId: null, dueDayFollowUpId: null },
+          ...(note !== undefined ? { note } : {}),
+        };
+        const updatedDebt: Debt = { ...existing, ...patch };
+        dispatch({ type: 'updateDebt', id, patch });
+
+        const settings = read().settings;
+        if (!settings.notificationsEnabled) return;
+        if (!reminderTime) return;
+
+        const granted = await requestNotificationPermission();
+        if (!granted) return;
+
+        const notifications = await scheduleDebtNotifications(updatedDebt);
+        applyNotifications(id, notifications);
       },
 
       toggleDebtPaid: async (id) => {
@@ -448,6 +515,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const notificationId = await scheduleTaskNotification(task);
         if (notificationId) {
           dispatch({ type: 'setTaskNotification', id: task.id, notificationId });
+        }
+      },
+
+      updateTask: async (id, { title, date, reminderTime, repeatMonthly }) => {
+        const existing = read().tasks.find((item) => item.id === id);
+        if (!existing) return;
+
+        // Cancel the old alert before re-scheduling the edited task.
+        await cancelTaskNotification(existing.notificationId);
+
+        const patch: Partial<Omit<Task, 'id' | 'createdAt'>> = {
+          title,
+          date,
+          reminderTime: reminderTime ?? null,
+          repeatMonthly: Boolean(repeatMonthly),
+          notificationId: null,
+        };
+        const updatedTask: Task = { ...existing, ...patch };
+        dispatch({ type: 'updateTask', id, patch });
+
+        if (!reminderTime) return;
+        if (!read().settings.notificationsEnabled) return;
+
+        const granted = await requestNotificationPermission();
+        if (!granted) return;
+
+        const notificationId = await scheduleTaskNotification(updatedTask);
+        if (notificationId) {
+          dispatch({ type: 'setTaskNotification', id, notificationId });
         }
       },
 

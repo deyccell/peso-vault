@@ -20,11 +20,13 @@ import { DatePickerField, type DatePreset } from '@/components/vault/date-picker
 import {
   addDaysISO,
   DEFAULT_REMINDER_TIME,
+  isValidClock,
   todayISO,
 } from '@/lib/date';
+import { toAmountInput } from '@/lib/format';
 import { describeAlertPlan } from '@/lib/notifications';
 import { MAX_NAME_LENGTH, parseAmountInput, parseDate, parseName } from '@/lib/validation';
-import type { DebtDirection, ISODate } from '@/types';
+import type { Debt, DebtDirection, ISODate } from '@/types';
 
 export type DebtDraft = {
   person: string;
@@ -41,11 +43,19 @@ export type DebtDraft = {
 export type DebtComposerProps = {
   visible: boolean;
   initialDate?: ISODate;
+  /** When set, the sheet edits this debt instead of creating a new one. */
+  initialDebt?: Debt | null;
   onClose: () => void;
   onSubmit: (draft: DebtDraft) => void;
 };
 
-export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtComposerProps) {
+export function DebtComposer({
+  visible,
+  initialDate,
+  initialDebt,
+  onClose,
+  onSubmit,
+}: DebtComposerProps) {
   const [person, setPerson] = useState('');
   const [amountText, setAmountText] = useState('');
   const [dueDate, setDueDate] = useState<ISODate>(() => initialDate ?? todayISO());
@@ -58,6 +68,25 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
 
   useEffect(() => {
     if (!visible) return;
+
+    if (initialDebt) {
+      const hasReminder = initialDebt.reminderTime !== null;
+      setPerson(initialDebt.person);
+      setAmountText(toAmountInput(initialDebt.amount));
+      setDueDate(initialDebt.dueDate);
+      setReminderOn(hasReminder);
+      setReminderTime(
+        isValidClock(initialDebt.reminderTime)
+          ? initialDebt.reminderTime
+          : DEFAULT_REMINDER_TIME,
+      );
+      setDirection(initialDebt.direction ?? 'owe');
+      setRepeatMonthly(Boolean(initialDebt.repeatMonthly));
+      setPersonError(undefined);
+      setAmountError(undefined);
+      return;
+    }
+
     setPerson('');
     setAmountText('');
     setDueDate(initialDate ?? todayISO());
@@ -67,7 +96,7 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
     setRepeatMonthly(false);
     setPersonError(undefined);
     setAmountError(undefined);
-  }, [visible, initialDate]);
+  }, [visible, initialDate, initialDebt]);
 
   const submit = () => {
     const parsedPerson = parseName(person);
@@ -102,11 +131,16 @@ export function DebtComposer({ visible, initialDate, onClose, onSubmit }: DebtCo
     <NeoModal
       visible={visible}
       onClose={onClose}
-      title="NEW DEBT"
+      title={initialDebt ? 'EDIT DEBT' : 'NEW DEBT'}
       subtitle={isOwed ? 'MONEY SOMEONE OWES YOU' : 'MONEY YOU OWE SOMEONE'}
       footer={
         <>
-          <NeoButton label="Save debt" onPress={submit} fullWidth size="lg" />
+          <NeoButton
+            label={initialDebt ? 'Update debt' : 'Save debt'}
+            onPress={submit}
+            fullWidth
+            size="lg"
+          />
           <NeoButton label="Cancel" variant="surface" size="sm" onPress={onClose} fullWidth />
         </>
       }>

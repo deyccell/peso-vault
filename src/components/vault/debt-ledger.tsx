@@ -26,6 +26,7 @@ export type DebtLedgerProps = {
   debts: Debt[];
   notificationsEnabled: boolean;
   onAdd: () => void;
+  onEdit?: (debt: Debt) => void;
   onTogglePaid: (id: string) => void;
   onDelete: (id: string) => void;
 };
@@ -69,6 +70,7 @@ export function DebtLedger({
   debts,
   notificationsEnabled,
   onAdd,
+  onEdit,
   onTogglePaid,
   onDelete,
 }: DebtLedgerProps) {
@@ -164,7 +166,12 @@ export function DebtLedger({
                 index > 0 ? { borderTopColor: ink, borderTopWidth: 2 } : null,
                 debt.paid ? styles.rowPaid : null,
               ]}>
-              <View style={styles.left}>
+              <Pressable
+                onPress={onEdit ? () => onEdit(debt) : undefined}
+                disabled={!onEdit}
+                accessibilityRole={onEdit ? 'button' : undefined}
+                accessibilityLabel={onEdit ? `Edit ${debt.person}'s debt` : undefined}
+                style={styles.left}>
                 <NeoText
                   variant="heading"
                   numberOfLines={1}
@@ -208,11 +215,12 @@ export function DebtLedger({
                   <NeoText
                     variant="caption"
                     color={armed ? '#2A2A2A' : '#6A6A6A'}
-                    numberOfLines={1}>
+                    numberOfLines={2}
+                    style={styles.alarmText}>
                     {alarmCaption(debt, notificationsEnabled)}
                   </NeoText>
                 </View>
-              </View>
+              </Pressable>
 
               <View style={styles.right}>
                 <NeoText variant="mono" numberOfLines={1}>
@@ -326,6 +334,7 @@ const styles = StyleSheet.create({
   left: {
     flex: 1,
     gap: 5,
+    paddingRight: 10,
   },
   right: {
     alignItems: 'flex-end',
@@ -345,6 +354,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  alarmText: {
+    flex: 1,
   },
   owedBadge: {
     marginTop: 2,

@@ -25,7 +25,7 @@ import { useFinance } from '@/context/store';
 import { useTheme } from '@/context/ui-theme';
 import { formatFullDate, todayISO } from '@/lib/date';
 import { pluralize } from '@/lib/format';
-import type { QuickChip } from '@/types';
+import type { Debt, Expense, QuickChip } from '@/types';
 
 export default function VaultScreen() {
   const { state, summary, actions } = useFinance();
@@ -36,10 +36,29 @@ export default function VaultScreen() {
   const [chipsOpen, setChipsOpen] = useState(false);
   const [debtOpen, setDebtOpen] = useState(false);
   const [initialChipId, setInitialChipId] = useState<string | undefined>(undefined);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
 
   const openExpense = (chip?: QuickChip) => {
+    setEditingExpense(null);
     setInitialChipId(chip?.id);
     setExpenseOpen(true);
+  };
+
+  const openExpenseForEdit = (expense: Expense) => {
+    setInitialChipId(undefined);
+    setEditingExpense(expense);
+    setExpenseOpen(true);
+  };
+
+  const openDebt = () => {
+    setEditingDebt(null);
+    setDebtOpen(true);
+  };
+
+  const openDebtForEdit = (debt: Debt) => {
+    setEditingDebt(debt);
+    setDebtOpen(true);
   };
 
   const restoreStarterChips = () => {
@@ -133,6 +152,7 @@ export default function VaultScreen() {
           <ExpenseList
             expenses={state.expenses}
             chips={state.quickChips}
+            onEdit={openExpenseForEdit}
             onDelete={actions.deleteExpense}
           />
         </NeoSection>
@@ -143,7 +163,8 @@ export default function VaultScreen() {
           <DebtLedger
             debts={state.debts}
             notificationsEnabled={state.settings.notificationsEnabled}
-            onAdd={() => setDebtOpen(true)}
+            onAdd={openDebt}
+            onEdit={openDebtForEdit}
             onTogglePaid={(id) => {
               void actions.toggleDebtPaid(id);
             }}
@@ -165,19 +186,37 @@ export default function VaultScreen() {
         visible={expenseOpen}
         chips={state.quickChips}
         initialChipId={initialChipId}
-        onClose={() => setExpenseOpen(false)}
-        onSubmit={(draft) => {
-          actions.addExpense(draft);
+        initialExpense={editingExpense}
+        onClose={() => {
           setExpenseOpen(false);
+          setEditingExpense(null);
+        }}
+        onSubmit={(draft) => {
+          if (editingExpense) {
+            actions.updateExpense(editingExpense.id, draft);
+          } else {
+            actions.addExpense(draft);
+          }
+          setExpenseOpen(false);
+          setEditingExpense(null);
         }}
       />
 
       <DebtComposer
         visible={debtOpen}
-        onClose={() => setDebtOpen(false)}
-        onSubmit={(draft) => {
-          void actions.addDebt(draft);
+        initialDebt={editingDebt}
+        onClose={() => {
           setDebtOpen(false);
+          setEditingDebt(null);
+        }}
+        onSubmit={(draft) => {
+          if (editingDebt) {
+            void actions.updateDebt(editingDebt.id, draft);
+          } else {
+            void actions.addDebt(draft);
+          }
+          setDebtOpen(false);
+          setEditingDebt(null);
         }}
       />
 
