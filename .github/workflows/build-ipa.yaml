@@ -1,42 +1,53 @@
-name: Build Katching iOS IPA
+name: Build Unsigned iOS IPA
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build Katching IPA
+  build-ios:
     runs-on: macos-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm install
 
-      - name: Install EAS CLI
-        run: npm install -g eas-cli
+      - name: Generate native iOS project (Prebuild)
+        run: npx expo prebuild --platform ios --clean
 
-      - name: EAS build (iOS)
-        run: eas build --platform ios --profile production --non-interactive
+      - name: Install CocoaPods
+        run: cd ios && pod install
 
-      - name: Download latest build
+      - name: Build unsigned .app with Xcode
         run: |
-          eas build:list --platform ios --limit 1 --json | \
-            jq -r '.[0].artifacts.buildUrl' > build_url.txt
-          BUILD_URL=$(cat build_url.txt)
-          curl -L -o Katching-unsigned.ipa "$BUILD_URL"
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
 
-      - name: Upload IPA artifact
+      - name: Package .app into unsigned .ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r Katching-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Katching-unsigned.ipa
+          name: Katching-IPA
           path: Katching-unsigned.ipa
