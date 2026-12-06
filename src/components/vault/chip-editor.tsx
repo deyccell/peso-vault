@@ -1,11 +1,13 @@
 /**
  * Manage the quick-add stickers. Chips are the one part of the app the user is
- * expected to outgrow, so adding and removing has to be a two-tap job.
+ * expected to outgrow, so adding, editing and removing has to be a two-tap job.
  *
+ * Tapping a saved chip loads it into the form below: the label and preset amount
+ * are pre-filled, the row is highlighted, and the action button becomes SAVE.
  * A chip without a preset amount is still useful: it names the expense and
  * leaves the amount blank, which is the right default for variable costs.
  */
-import { Plus, RotateCcw, Trash2 } from 'lucide-react-native';
+import { Check, Plus, RotateCcw, Trash2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
@@ -13,22 +15,25 @@ import { NeoButton } from '@/components/neo/neo-button';
 import { NeoInput } from '@/components/neo/neo-input';
 import { NeoModal } from '@/components/neo/neo-modal';
 import { NeoText } from '@/components/neo/neo-text';
+import { MAX_QUICK_CHIPS } from '@/constants/palettes';
 import { useTheme } from '@/context/ui-theme';
-import { formatPeso } from '@/lib/format';
+import { formatPeso, toAmountInput } from '@/lib/format';
 import {
   parseChipLabel,
   parseOptionalAmount,
 } from '@/lib/validation';
 import type { QuickChip } from '@/types';
 
-/** Ten chips fit two rows of five at the smallest phone width. */
-export const MAX_CHIPS = 10;
+/** Twelve chips keep the strip useful without turning it into a wall. */
+export const MAX_CHIPS = MAX_QUICK_CHIPS;
 
 export type ChipEditorProps = {
   visible: boolean;
   chips: QuickChip[];
   onClose: () => void;
   onAdd: (chip: { label: string; amount: number | null }) => void;
+  /** Loads an existing chip into edit mode. */
+  onUpdate?: (id: string, chip: { label: string; amount: number | null }) => void;
   onDelete: (id: string) => void;
   /** Optional: re-adds the four starter chips the app ships with. */
   onRestoreDefaults?: () => void;
@@ -39,6 +44,7 @@ export function ChipEditor({
   chips,
   onClose,
   onAdd,
+  onUpdate,
   onDelete,
   onRestoreDefaults,
 }: ChipEditorProps) {
@@ -47,18 +53,35 @@ export function ChipEditor({
   const [amountText, setAmountText] = useState('');
   const [labelError, setLabelError] = useState<string | undefined>(undefined);
   const [amountError, setAmountError] = useState<string | undefined>(undefined);
+  const [editingChipId, setEditingChipId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!visible) return;
+  const clearFields = () => {
     setLabel('');
     setAmountText('');
     setLabelError(undefined);
     setAmountError(undefined);
+    setEditingChipId(null);
+  };
+
+  useEffect(() => {
+    if (!visible) return;
+    clearFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   const full = chips.length >= MAX_CHIPS;
+  const editing = editingChipId !== null;
+  const addBlocked = full && !editing;
 
-  const add = () => {
+  const startEdit = (chip: QuickChip) => {
+    setEditingChipId(chip.id);
+    setLabel(chip.label);
+    setAmountText(chip.amount === null ? '' : toAmountInput(chip.amount));
+    setLabelError(undefined);
+    setAmountError(undefined);
+  };
+
+  const save = () => {
     if (!label.trim()) {
       setLabelError('LABEL IS REQUIRED');
       Alert.alert('ADD A LABEL', 'Give your chip a short name like FOOD or FARE.');
@@ -71,8 +94,11 @@ export function ChipEditor({
       return;
     }
 
+    // Skip the chip currently being edited so renaming FOOD → FOOD is allowed.
     const duplicate = chips.some(
-      (chip) => chip.label.toUpperCase() === parsedLabel.value.toUpperCase(),
+      (chip) =>
+        chip.id !== editingChipId &&
+        chip.label.toUpperCase() === parsedLabel.value.toUpperCase(),
     );
     if (duplicate) {
       setLabelError('THAT CHIP ALREADY EXISTS');
@@ -85,11 +111,13 @@ export function ChipEditor({
       return;
     }
 
-    onAdd({ label: parsedLabel.value, amount: parsedAmount.value });
-    setLabel('');
-    setAmountText('');
-    setLabelError(undefined);
-    setAmountError(undefined);
+    const payload = { label: parsedLabel.value, amount: parsedAmount.value };
+    if (editingChipId && onUpdate) {
+      onUpdate(editingChipId, payload);
+    } else {
+      onAdd(payload);
+    }
+    clearFields();
   };
 
   return (
@@ -121,44 +149,70 @@ export function ChipEditor({
           </View>
         ) : (
           <View style={styles.chipList}>
-            {chips.map((chip) => (
-              <View
-                key={chip.id}
-                style={[
-                  styles.chipRow,
-                  {
-                    borderColor: ink,
-                    borderWidth,
-                    borderRadius: radius,
-                    backgroundColor: palette.surface,
-                  },
-                ]}>
-                <View style={styles.chipText}>
-                  <NeoText variant="heading" numberOfLines={1}>
-                    {chip.label}
-                  </NeoText>
-                  <NeoText variant="caption" color="#4A4A4A">
-                    {chip.amount === null ? 'NO PRESET AMOUNT' : formatPeso(chip.amount)}
-                  </NeoText>
-                </View>
+            {chips.map((chip) => {
+              const active = editingChipId === chip.id;
 
-                <Pressable
-                  onPress={() => onDelete(chip.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${chip.label} chip`}
-                  hitSlop={8}
-                  style={({ pressed }) => [
-                    styles.trash,
+              return (
+                <View
+                  key={chip.id}
+                  style={[
+                    styles.chipRow,
                     {
                       borderColor: ink,
                       borderWidth,
-                      backgroundColor: pressed ? palette.danger : palette.surface,
+                      borderRadius: radius,
+                      backgroundColor: active ? palette.highlight : palette.surface,
                     },
                   ]}>
-                  <Trash2 size={14} color={ink} strokeWidth={3} />
-                </Pressable>
-              </View>
-            ))}
+                  <Pressable
+                    onPress={() => startEdit(chip)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${chip.label} chip`}
+                    accessibilityHint="Loads this chip into the form below"
+                    accessibilityState={{ selected: active }}
+                    style={styles.chipEditArea}>
+                    <View style={styles.chipText}>
+                      <NeoText
+                        variant="heading"
+                        numberOfLines={1}
+                        color={active ? palette.highlightInk : ink}>
+                        {chip.label}
+                      </NeoText>
+                      <NeoText
+                        variant="caption"
+                        color={active ? palette.highlightInk : '#4A4A4A'}>
+                        {chip.amount === null ? 'NO PRESET AMOUNT' : formatPeso(chip.amount)}
+                      </NeoText>
+                    </View>
+
+                    {active ? (
+                      <NeoText variant="label" color={palette.highlightInk}>
+                        EDITING
+                      </NeoText>
+                    ) : null}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      if (editingChipId === chip.id) clearFields();
+                      onDelete(chip.id);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${chip.label} chip`}
+                    hitSlop={8}
+                    style={({ pressed }) => [
+                      styles.trash,
+                      {
+                        borderColor: ink,
+                        borderWidth,
+                        backgroundColor: pressed ? palette.danger : palette.surface,
+                      },
+                    ]}>
+                    <Trash2 size={14} color={ink} strokeWidth={3} />
+                  </Pressable>
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -178,9 +232,16 @@ export function ChipEditor({
       <View style={[styles.divider, { backgroundColor: ink }]} />
 
       <View style={styles.section}>
-        <NeoText variant="label" color="#4A4A4A">
-          NEW CHIP
-        </NeoText>
+        <View style={styles.sectionHead}>
+          <NeoText variant="label" color="#4A4A4A">
+            {editing ? 'EDIT CHIP' : 'NEW CHIP'}
+          </NeoText>
+          {editing ? (
+            <NeoText variant="caption" color="#4A4A4A">
+              TAP CANCEL TO STOP
+            </NeoText>
+          ) : null}
+        </View>
 
         <NeoInput
           label="LABEL"
@@ -192,7 +253,7 @@ export function ChipEditor({
           placeholder="COFFEE"
           autoCapitalize="characters"
           maxLength={12}
-          editable={!full}
+          editable={!addBlocked}
           error={labelError}
           helper="12 CHARACTERS MAX. LETTERS, NUMBERS AND + - ."
         />
@@ -207,22 +268,40 @@ export function ChipEditor({
           prefix="₱"
           placeholder="OPTIONAL"
           keyboardType="decimal-pad"
-          editable={!full}
+          editable={!addBlocked}
           error={amountError}
           helper="LEAVE BLANK TO TYPE THE AMOUNT EACH TIME."
           returnKeyType="done"
-          onSubmitEditing={add}
+          onSubmitEditing={save}
         />
 
-        <NeoButton
-          label={full ? `LIMIT REACHED (${MAX_CHIPS})` : 'Add chip'}
-          onPress={add}
-          fullWidth
-          disabled={full}
-          icon={<Plus size={16} color={full ? ink : palette.accentInk} strokeWidth={3} />}
-        />
+        <View style={styles.actionRow}>
+          <NeoButton
+            label={
+              addBlocked
+                ? `LIMIT REACHED (${MAX_CHIPS})`
+                : editing
+                  ? 'Save chip'
+                  : 'Add chip'
+            }
+            onPress={save}
+            disabled={addBlocked}
+            style={styles.actionGrow}
+            icon={
+              editing ? (
+                <Check size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
+              ) : (
+                <Plus size={16} color={addBlocked ? ink : palette.accentInk} strokeWidth={3} />
+              )
+            }
+          />
 
-        {full ? (
+          {editing ? (
+            <NeoButton label="Cancel" variant="surface" size="md" onPress={clearFields} />
+          ) : null}
+        </View>
+
+        {addBlocked ? (
           <NeoText variant="caption" color="#4A4A4A">
             DELETE A CHIP TO ADD A NEW ONE.
           </NeoText>
@@ -251,9 +330,15 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  chipEditArea: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   chipText: {
     flex: 1,
@@ -267,5 +352,13 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 2,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+  },
+  actionGrow: {
+    flex: 1,
   },
 });

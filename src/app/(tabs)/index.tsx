@@ -225,6 +225,7 @@ export default function VaultScreen() {
         chips={state.quickChips}
         onClose={() => setChipsOpen(false)}
         onAdd={actions.addChip}
+        onUpdate={actions.updateChip}
         onDelete={actions.deleteChip}
         onRestoreDefaults={restoreStarterChips}
       />

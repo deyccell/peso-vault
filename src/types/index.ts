@@ -195,6 +195,7 @@ export type StoreAction =
   | { type: 'deleteTask'; id: string }
   | { type: 'setTaskNotification'; id: string; notificationId: string | null }
   | { type: 'addChip'; chip: QuickChip }
+  | { type: 'updateChip'; id: string; patch: Partial<Omit<QuickChip, 'id'>> }
   | { type: 'deleteChip'; id: string }
   | { type: 'updateSettings'; patch: Partial<Settings> }
   | { type: 'clearExpenses' }

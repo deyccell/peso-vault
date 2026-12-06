@@ -21,7 +21,7 @@ import {
 } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 
-import { getPalette, INK } from '@/constants/palettes';
+import { getPalette, INK, MAX_QUICK_CHIPS } from '@/constants/palettes';
 import { createId } from '@/lib/id';
 import { roundPeso } from '@/lib/format';
 import {
@@ -97,6 +97,7 @@ export type FinanceActions = {
   toggleTask: (id: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   addChip: (input: AddChipInput) => void;
+  updateChip: (id: string, input: AddChipInput) => void;
   deleteChip: (id: string) => void;
   /** Resolves `false` when the user denied notification permission. */
   updateSettings: (patch: Partial<Settings>) => Promise<boolean>;
@@ -218,7 +219,16 @@ export function financeReducer(state: PersistedState, action: StoreAction): Pers
       };
 
     case 'addChip':
+      if (state.quickChips.length >= MAX_QUICK_CHIPS) return state;
       return { ...state, quickChips: [...state.quickChips, action.chip] };
+
+    case 'updateChip':
+      return {
+        ...state,
+        quickChips: state.quickChips.map((chip) =>
+          chip.id === action.id ? { ...chip, ...action.patch } : chip,
+        ),
+      };
 
     case 'deleteChip':
       return {
@@ -613,12 +623,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       addChip: ({ label, amount }) => {
+        // Hard cap keeps the strip two rows tall; the editor disables Add too.
+        if (read().quickChips.length >= MAX_QUICK_CHIPS) return;
         const chip: QuickChip = {
           id: createId('chip'),
           label,
           amount: amount === null ? null : roundPeso(amount),
         };
         dispatch({ type: 'addChip', chip });
+      },
+
+      updateChip: (id, { label, amount }) => {
+        dispatch({
+          type: 'updateChip',
+          id,
+          patch: {
+            label,
+            amount: amount === null ? null : roundPeso(amount),
+          },
+        });
       },
 
       deleteChip: (id) => {

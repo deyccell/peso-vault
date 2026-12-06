@@ -19,6 +19,9 @@ export const BORDER_WIDTH = 3;
 /** Bumped only when `PersistedState` shape changes. */
 export const STATE_VERSION = 1;
 
+/** Upper bound for the quick-add strip. The UI stays two rows tall. */
+export const MAX_QUICK_CHIPS = 12;
+
 export const PALETTES: Record<Exclude<PaletteId, 'custom'>, Palette> = {
   'retro-cream': {
     id: 'retro-cream',
